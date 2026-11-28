@@ -21,7 +21,10 @@ function Assert-Machine($Path) {
 }
 function Run-Checked($Path, $Arguments) {
   $p = Start-Process -FilePath $Path -ArgumentList $Arguments -PassThru -Wait
-  if ($p.ExitCode) { throw "$Path exited with $($p.ExitCode)" }
+  if ($p.ExitCode) {
+    Get-Content "$env:TEMP\DianmoSetup.log", "$env:APPDATA\Dianmo-$instance\dianmo.log" -Tail 30 -ErrorAction SilentlyContinue | Out-Host
+    throw "$Path $Arguments exited with $($p.ExitCode)"
+  }
 }
 if ($env:DIANMO_INSTALL_ROOT) { throw 'Clear DIANMO_INSTALL_ROOT before running an isolated installation test' }
 $instance = 'Verify' + [Guid]::NewGuid().ToString('N')
