@@ -70,11 +70,18 @@ try {
   $stamp = Join-Path $build 'default.yaml'
   $sources = Get-ChildItem $shared -Recurse -File -Include *.yaml, *.txt |
     Where-Object { $_.FullName -notlike "$build\*" }
-  # Each librime release records its version in the compiled schema. Version 1.18 requires
-  # new prism files even if the schema sources themselves have not changed.
-  $ver = [version](Get-Item $dll).VersionInfo.ProductVersion
-  $versionPattern = '^\s+rime_version:\s+"?' + [regex]::Escape($ver.ToString(3)) + '"?\s*$'
-  $stale = -not (Test-Path $stamp) -or -not (Select-String -LiteralPath $stamp -Pattern $versionPattern -Quiet)
+  # 1.17 (x64) writes Prism/4.0, 1.18 (ARM64) requires Prism/5.0.
+  $prism = Join-Path $build 'rime_ice.prism.bin'
+  $stale = -not (Test-Path $stamp) -or -not (Test-Path $prism)
+  if (-not $stale) {
+    $format = if ($Arch -eq 'arm64') { 'Rime::Prism/5.0' } else { 'Rime::Prism/4.0' }
+    $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($prism))
+    try {
+      $stale = [Text.Encoding]::ASCII.GetString($reader.ReadBytes($format.Length)) -ne $format
+    } finally {
+      $reader.Dispose()
+    }
+  }
   if (-not $stale) {
     $built = (Get-Item $stamp).LastWriteTimeUtc
     $newer = $sources | Where-Object { $_.LastWriteTimeUtc -gt $built } | Select-Object -First 1

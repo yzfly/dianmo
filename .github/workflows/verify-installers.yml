@@ -77,7 +77,14 @@ jobs:
       - name: Install, type Chinese, and uninstall
         shell: pwsh
         run: |
-          ./scripts/release/verify.ps1 -Setup "./$env:PREFIX-$env:VERSION.exe" -Version $env:VERSION -Arch $env:ARCH -Probe ./bin/probe.exe
+          $upgrade = @{}
+          if ($env:ARCH -eq 'arm64') {
+            $old = Join-Path $env:RUNNER_TEMP 'DianmoSetup-0.2.3.exe'
+            Invoke-WebRequest 'https://github.com/yzfly/dianmo/releases/download/v0.2.3/DianmoSetup-0.2.3.exe' -OutFile $old
+            if ((Get-FileHash $old).Hash -ne 'cd5b9576c0844aa851f75ca15f907b0b296c339db7565e0b8321397c463bba23') { throw 'Unexpected x64 upgrade fixture' }
+            $upgrade.PreviousSetup = $old
+          }
+          ./scripts/release/verify.ps1 -Setup "./$env:PREFIX-$env:VERSION.exe" -Version $env:VERSION -Arch $env:ARCH -Probe ./bin/probe.exe @upgrade
       - uses: actions/upload-artifact@v7
         with:
           name: installer-${{ matrix.arch }}

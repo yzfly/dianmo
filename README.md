@@ -314,7 +314,9 @@ $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).pack
 & "$bin\dianmo-pack.exe" "$bin\dianmo-setup.exe" $stage "dist\$prefix-$version.exe" --version $version
 ```
 
-两个安装包使用同一版雾凇拼音词库。x64 搭配官方 librime 1.17.0，ARM64 搭配 1.18.0。发布前可在两种架构上分别运行 `scripts/release/verify.ps1`，检查安装、中文候选和卸载。
+两个安装包采用同一版雾凇拼音词库源文件。x64 用 librime 1.17.0 编译词典，ARM64 用 1.18.0 编译。两个版本的预编译索引格式不同。
+
+**维护者发布**：将每个架构的 `dianmo.exe`、`dianmo-setup.exe`、`dianmo-pack.exe` 和 `probe.exe` 放在 ZIP 根目录，以 `bin-x64.zip`、`bin-arm64.zip` 上传到同一 GitHub Release 草稿。运行 Actions 中的 **Package and verify Windows installers**，填写草稿标签（例如 `v0.2.4`）。工作流在两种原生 Windows 环境中编译词典、生成安装包，并验证安装、启动、中文候选和卸载。下载通过验证的 `installer-x64` 与 `installer-arm64` 产物，将里面的两个 EXE 上传到草稿，移除两个构建用 ZIP，再发布。
 
 **在 Linux 上开发**：界面和输入逻辑是纯 Rust，可以直接测试；Windows 部分只做类型检查。
 
