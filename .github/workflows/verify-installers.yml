@@ -1,11 +1,11 @@
-name: Verify Windows installers
+name: Package and verify Windows installers
 on:
   push:
     branches: ['verify/v*']
   workflow_dispatch:
     inputs:
       tag:
-        description: Draft release tag containing both installers and architecture-specific probes
+        description: Draft release tag containing bin-x64.zip and bin-arm64.zip
         type: string
         required: true
 
@@ -30,12 +30,11 @@ jobs:
           [[ $tag =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]
           version=${BASH_REMATCH[1]}
           gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir staged \
-            --pattern "DianmoSetup-$version.exe" --pattern "Dianmo-ARM64-Setup-$version.exe" \
-            --pattern probe-x64.exe --pattern probe-arm64.exe
+            --pattern bin-x64.zip --pattern bin-arm64.zip
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
-          name: windows-installers
+          name: windows-binaries
           path: staged/
           retention-days: 1
           if-no-files-found: error
@@ -52,21 +51,36 @@ jobs:
           - runner: windows-2022
             arch: x64
             prefix: DianmoSetup
+    env:
+      VERSION: ${{ needs.stage.outputs.version }}
+      ARCH: ${{ matrix.arch }}
+      PREFIX: ${{ matrix.prefix }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
-          name: windows-installers
+          name: windows-binaries
           path: staged
+      - name: Compile dictionaries with the matching Rime engine and package
+        shell: pwsh
+        run: |
+          Expand-Archive "staged/bin-$env:ARCH.zip" bin
+          ./scripts/rime/fetch.ps1 -Arch $env:ARCH -RepoData data/rime
+          ./scripts/rime/stage.ps1 -Arch $env:ARCH -Out dist -Probe (Resolve-Path bin/probe.exe).Path
+          Copy-Item bin/dianmo.exe dist/
+          ./bin/dianmo-pack.exe bin/dianmo-setup.exe dist "$env:PREFIX-$env:VERSION.exe" --version $env:VERSION
+          if ($LASTEXITCODE) { throw 'Packaging failed' }
       - name: Install, type Chinese, and uninstall
         shell: pwsh
-        env:
-          VERSION: ${{ needs.stage.outputs.version }}
-          PREFIX: ${{ matrix.prefix }}
-          ARCH: ${{ matrix.arch }}
         run: |
-          ./scripts/release/verify.ps1 -Setup "staged/$env:PREFIX-$env:VERSION.exe" -Version $env:VERSION -Arch $env:ARCH -Probe "staged/probe-$env:ARCH.exe"
+          ./scripts/release/verify.ps1 -Setup "./$env:PREFIX-$env:VERSION.exe" -Version $env:VERSION -Arch $env:ARCH -Probe ./bin/probe.exe
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-${{ matrix.arch }}
+          path: ${{ matrix.prefix }}-${{ needs.stage.outputs.version }}.exe
+          retention-days: 3
+          if-no-files-found: error

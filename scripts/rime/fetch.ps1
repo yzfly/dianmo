@@ -26,19 +26,21 @@ if (-not $Root) {
 }
 
 # ---- pins -------------------------------------------------------------------------------------
+$OpenCCFiles = @('s2t.json', 'STCharacters.ocd2', 'STPhrases.ocd2')
 if ($Arch -eq 'arm64') {
   $LibrimeTag = '1.18.0'
   $LibrimeAsset = 'rime-1.18.0-Windows-msvc-arm64.7z'
   $LibrimeSha = '6A34255FF65493C246D3C92E0C7CA188C63F89F35D54AD11CDD5DC7FD756EF49'
+  $DepsAsset = 'rime-deps-1.18.0-Windows-msvc-arm64.7z'
+  $DepsSha = '50AE514BC832ED10F66F90340E3C5A8E282D6A6EB5958D1E54FB0FBFD344D038'
+  $OpenCCFiles += 'CJK_Compatibility_Ideographs.ocd2', 'STPhrases_GeneratedFromRegionalPhrases.ocd2'
 } else {
   $LibrimeTag = '1.17.0'
   $LibrimeAsset = 'rime-33e7814-Windows-msvc-x64.7z'
   $LibrimeSha = '7478C7CAA4FF6B37DE86DABA1F7CE4A994A4F5BA24872A820FB2B3A9B01FED15'
+  $DepsAsset = 'rime-deps-33e7814-Windows-msvc-x64.7z'
+  $DepsSha = '9EF5608D8A54FF52BBAD7A9B4128DE42B232F8E3DD1F5FD3BFF42A0B1BACD7E8'
 }
-# Only the architecture-independent OpenCC data is used from this archive.
-$DepsTag = '1.17.0'
-$DepsAsset = 'rime-deps-33e7814-Windows-msvc-x64.7z'
-$DepsSha = '9EF5608D8A54FF52BBAD7A9B4128DE42B232F8E3DD1F5FD3BFF42A0B1BACD7E8'
 # rime-ice main @ 2026-10-05 "dict: 增改词汇 (#1636)"
 $IceCommit = 'da1fbe602e38f26db846fa10120ee64c2b0324c0'
 $IceFiles = @(
@@ -107,15 +109,16 @@ if (-not (Test-Path "$lib\rime.dll") -or (Get-Content "$lib\VERSION" -ErrorActio
 
 # OpenCC data shipped with librime (s2t.json etc., used by the 简繁 switch).
 $data = Join-Path $Root 'rime'
-if (-not (Test-Path "$data\opencc\s2t.json")) {
-  $a = Get-Archive $DepsTag $DepsAsset $DepsSha
+$missing = @($OpenCCFiles | Where-Object { -not (Test-Path (Join-Path "$data\opencc" $_)) })
+if ($missing.Count -or (Get-Content "$lib\OPENCC_VERSION" -ErrorAction SilentlyContinue) -ne $DepsAsset) {
+  $a = Get-Archive $LibrimeTag $DepsAsset $DepsSha
   $tmp = Join-Path $Root 'tmp-deps'
   Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
   Expand-7z $a $tmp @('share\opencc\*')
   New-Item -ItemType Directory -Force "$data\opencc" | Out-Null
   # only Simplified -> Traditional is reachable from rime-ice's switch
-  Get-ChildItem "$tmp\share\opencc" | Where-Object { $_.Name -match '^(s2t\.json|STCharacters\.ocd2|STPhrases\.ocd2)$' } |
-    Copy-Item -Destination "$data\opencc" -Force
+  foreach ($f in $OpenCCFiles) { Copy-Item (Join-Path "$tmp\share\opencc" $f) "$data\opencc" -Force }
+  Set-Content "$lib\OPENCC_VERSION" $DepsAsset
   Remove-Item $tmp -Recurse -Force
   "opencc: $((Get-ChildItem "$data\opencc").Name -join ', ')"
 }
@@ -144,6 +147,18 @@ if ($fetch.Count -gt 0) {
   }
   Set-Content "$data\RIME_ICE_COMMIT" $IceCommit
   "rime-ice: $IceCommit ($($fetch.Count) of $($IceFiles.Count) files fetched)"
+}
+
+# The newer OpenCC schema requires an explicit dictionary-group policy. Preserve the upstream
+# emoji config's default priority (first matching dictionary wins).
+if ($Arch -eq 'arm64') {
+  $emojiPath = Join-Path $data 'opencc\emoji.json'
+  $emoji = Get-Content -Raw -Encoding UTF8 $emojiPath | ConvertFrom-Json
+  $group = $emoji.conversion_chain[0].dict
+  if (-not $group.match_policy) {
+    $group | Add-Member -NotePropertyName match_policy -NotePropertyValue short_circuit
+    [IO.File]::WriteAllText($emojiPath, ($emoji | ConvertTo-Json -Depth 16), [Text.UTF8Encoding]::new($false))
+  }
 }
 
 # ---- Dianmo's own config (default.custom.yaml etc. from the repo) -------------------------------

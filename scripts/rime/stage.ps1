@@ -70,7 +70,11 @@ try {
   $stamp = Join-Path $build 'default.yaml'
   $sources = Get-ChildItem $shared -Recurse -File -Include *.yaml, *.txt |
     Where-Object { $_.FullName -notlike "$build\*" }
-  $stale = -not (Test-Path $stamp)
+  # Each librime release records its version in the compiled schema. Version 1.18 requires
+  # new prism files even if the schema sources themselves have not changed.
+  $ver = [version](Get-Item $dll).VersionInfo.ProductVersion
+  $versionPattern = '^\s+rime_version:\s+"?' + [regex]::Escape($ver.ToString(3)) + '"?\s*$'
+  $stale = -not (Test-Path $stamp) -or -not (Select-String -LiteralPath $stamp -Pattern $versionPattern -Quiet)
   if (-not $stale) {
     $built = (Get-Item $stamp).LastWriteTimeUtc
     $newer = $sources | Where-Object { $_.LastWriteTimeUtc -gt $built } | Select-Object -First 1
