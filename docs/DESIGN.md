@@ -205,7 +205,7 @@ Surface 横屏是 1440×960 DIP（13 英寸，1 DIP≈0.19mm）。手机布局�
   所以现在的代码要按「点墨进程是服务端」来写。
 - 不选「复用小狼毫 Weasel」：它的候选词拿不到点墨的键盘上，除非 fork 它的 C++ 代码。
 
-**引擎：librime 1.17.0 官方 MSVC x64 版（`rime-33e7814-Windows-msvc-x64.7z` 里的 `rime.dll`）**
+**引擎：官方 MSVC 构建的 librime，x64 使用 1.17.0，ARM64 使用 1.18.0。两个安装包分别附带同架构的 `rime.dll`。**
 - 这个 `rime.dll` 已经静态链接了 lua、octagram、predict 插件，只依赖系统 DLL。
 - 运行时用 `LoadLibrary` 加载，再调 `rime_get_api()` 拿函数指针表；绑定代码自己写，不用现成的 crate（都不活跃）。注意设置 `data_size`，返回的对象只能用 librime 自己的 `free_*` 释放。
 - 方案来自雾凇拼音 rime-ice：`rime_ice`（全拼）、`double_pinyin_flypy`（小鹤）、`t9`（九宫格）。
@@ -283,7 +283,7 @@ data/rime/       方案、词库（脚本拉取，不进 git）
 - **安装包** `DianmoSetup-<版本>.exe` = `dianmo-setup.exe`（stub，约 200KB）+ 负载 + 32 字节尾部索引。负载是 dist 目录逐个文件的 zlib 流（`miniz_oxide`，纯 Rust；解压时校验 Adler-32），由 `dianmo-pack` 在打包时追加（`package.sh <名字> --setup`）。stub 是通用的，不用 `include_bytes!` 把 20MB 编进去。
 - **权限**：安装包以当前用户运行（manifest `asInvoker`）。所有东西都是每用户的（`%LOCALAPPDATA%\Dianmo`、HKCU、快捷方式），只有注册「最高权限」计划任务需要管理员，单独用 UAC 提权执行 `dianmo.exe --register-task`。好处：拒绝 UAC 时照样装好（只是不能给管理员窗口打字）；从运行中的（已提权的）点墨发起的升级继承权限，不弹 UAC；任务已存在且指向同一 exe 时（重装）完全不弹；装完以普通用户身份启动点墨，不需要「降权启动」的技巧。
 - **流程**：解压到 `<安装目录>.new` → 用新的 `dianmo.exe --quit` 优雅关闭正在运行的点墨（绝不强杀：会留下 AppBar 占位和改过的系统键盘设置；旧版本不认识退出消息时改发 `WM_CLOSE` 给键盘窗口；对方提权而我们没有、消息被 UIPI 挡住时，提权再执行一次）→ 目录改名替换（失败回滚；目录被占用时改为覆盖复制）→ `dianmo.exe --install`（快捷方式、「应用和功能」登记、计划任务、启动）。登记逻辑和卸载（`--uninstall`）放在 `dianmo.exe` 里，名字、注册表项、`--instance` 后缀只有一处定义。
-- **更新**：WinHTTP 读 GitHub Releases `latest`（JSON 用内置的小解析器，不引 serde_json），下载 `DianmoSetup-*.exe` 到 `%TEMP%`（校验大小和 GitHub 给的 SHA-256），以 `/S` 运行。自动检查：启动 1 分钟后一次，之后每天最多一次；检查线程按小时醒来看墙钟时间，没有 UI 线程定时器。
+- **更新**：WinHTTP 读 GitHub Releases `latest`（JSON 用内置的小解析器，不引 serde_json），按运行中的程序架构选择 `DianmoSetup-<版本>.exe`（x64）或 `Dianmo-ARM64-Setup-<版本>.exe`。旧版只认识前一种文件名。下载到 `%TEMP%`（校验大小和 GitHub 给的 SHA-256），以 `/S` 运行。自动检查：启动 1 分钟后一次，之后每天最多一次；检查线程按小时醒来看墙钟时间，没有 UI 线程定时器。
 
 ## 7. 里程碑
 

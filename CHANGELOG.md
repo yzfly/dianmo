@@ -2,6 +2,11 @@
 
 点墨 Dianmo 的版本变化都记在这里。版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.2.4] - 2026-11-27
+
+- 新增 Windows ARM64 原生安装包，包含 ARM64 主程序和 Rime 中文输入引擎。感谢 GitZhaoo 在 [issue #2](https://github.com/yzfly/dianmo/issues/2) 提出需求。
+- x64 安装包沿用原文件名。应用内更新会选择对应架构，已装 x64 版的 ARM 用户可手动运行 ARM64 包切换。
+
 ## [0.2.3] - 2026-10-31
 
 ### 新增
@@ -142,6 +147,7 @@
 - 管理员窗口里无法使用微信输入法、豆包输入法的语音（Windows 权限隔离）。
 - 设置里的按键音、模糊音、候选字号、全角标点、空格上屏首选、用户词库导入导出还没有接通，会在后续版本提供。
 
+[0.2.4]: https://github.com/yzfly/dianmo/releases/tag/v0.2.4
 [0.2.3]: https://github.com/yzfly/dianmo/releases/tag/v0.2.3
 [0.2.2]: https://github.com/yzfly/dianmo/releases/tag/v0.2.2
 [0.2.1]: https://github.com/yzfly/dianmo/releases/tag/v0.2.1

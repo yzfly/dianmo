@@ -1,6 +1,6 @@
 //! Checking for updates and upgrading (docs/PRODUCT.md P6).
 //!
-//! Source: GitHub Releases of `yzfly/dianmo` (`/releases/latest`; the asset `DianmoSetup-*.exe`).
+//! Source: GitHub Releases of `yzfly/dianmo` (`/releases/latest`), selecting the installer for the running build.
 //! Everything runs on short-lived background threads and reports back with
 //! `HostProxy::post(UpdateEvent)`; nothing stays resident:
 //!
@@ -17,7 +17,7 @@
 //! one-hour steps (one wake-up per hour, no timer on the UI thread) and does nothing while
 //! automatic checks are off.
 //!
-//! Upgrading: the installer is downloaded to `%TEMP%\DianmoSetup-<version>.exe` (size and, when
+//! Upgrading: the installer is downloaded to `%TEMP%` under its release filename (size and, when
 //! GitHub provides it, SHA-256 verified), then started with `/S`. It closes this 点墨 itself
 //! (`dianmo.exe --quit`), replaces the files and starts the new version hidden. The running 点墨 is
 //! elevated (scheduled task), so the installer inherits that and never shows a UAC prompt.
@@ -101,8 +101,7 @@ pub struct Release {
     pub tag: String,
     /// Release notes as plain text (Markdown markers removed, at most ~1200 chars).
     pub notes: String,
-    /// `browser_download_url` of `DianmoSetup-*.exe`; empty if the release has no installer
-    /// (then open `page` instead).
+    /// Download URL of this build’s installer. Open `page` if the matching asset is missing.
     pub url: String,
     pub size: u64,
     /// Lowercase hex SHA-256 of the installer, if GitHub lists a digest.
@@ -216,8 +215,18 @@ pub fn is_newer(candidate: &str, current: &str) -> bool {
 // Parsing the GitHub response
 // ---------------------------------------------------------------------------------------------
 
-/// Parses a `/releases/latest` response.
-pub fn parse_release(body: &str, current: &str) -> Result<CheckOutcome, String> {
+// Versions through 0.2.3 install the first DianmoSetup*.exe. Reserve that prefix for x64.
+fn installer_name(arch: &str, version: &str) -> Option<String> {
+    let prefix = match arch {
+        "x86_64" => "DianmoSetup",
+        "aarch64" => "Dianmo-ARM64-Setup",
+        _ => return None,
+    };
+    Some(format!("{prefix}-{version}.exe"))
+}
+
+/// Parses a `/releases/latest` response for the architecture of the installed executable.
+fn parse_release(body: &str, current: &str, arch: &str) -> Result<CheckOutcome, String> {
     let v = json::parse(body).map_err(|e| format!("GitHub 返回的数据无法解析（{e}）"))?;
     let tag = v.get("tag_name").and_then(json::Value::as_str).ok_or("GitHub 返回的数据里没有版本号")?;
     if v.get("draft").and_then(json::Value::as_bool) == Some(true) {
@@ -230,9 +239,10 @@ pub fn parse_release(body: &str, current: &str) -> Result<CheckOutcome, String> 
     let mut url = String::new();
     let mut size = 0;
     let mut sha256 = None;
+    let installer = installer_name(arch, &version);
     for a in v.get("assets").and_then(json::Value::as_array).unwrap_or(&[]) {
-        let name = a.get("name").and_then(json::Value::as_str).unwrap_or("").to_ascii_lowercase();
-        if name.starts_with("dianmosetup") && name.ends_with(".exe") {
+        let name = a.get("name").and_then(json::Value::as_str).unwrap_or("");
+        if installer.as_ref().is_some_and(|expected| name.eq_ignore_ascii_case(expected)) {
             url = a.get("browser_download_url").and_then(json::Value::as_str).unwrap_or("").to_owned();
             size = a.get("size").and_then(json::Value::as_f64).unwrap_or(0.0) as u64;
             sha256 = a
@@ -543,7 +553,7 @@ mod win {
 
     use super::{
         CURRENT, CheckOutcome, FIRST_CHECK_DELAY_MS, REPO, Release, UpdateEvent, compare_version,
-        debug_first_check_delay, fake_version, parse_release,
+        debug_first_check_delay, fake_version, installer_name, parse_release,
     };
     use crate::log;
 
@@ -650,7 +660,7 @@ mod win {
                 true
             })?;
         match status {
-            200 => parse_release(&String::from_utf8_lossy(&body), &current),
+            200 => parse_release(&String::from_utf8_lossy(&body), &current, std::env::consts::ARCH),
             404 => Ok(CheckOutcome::NoRelease),
             403 | 429 => Err("GitHub 暂时限制了访问次数，请过一会儿再试".into()),
             s => Err(format!("GitHub 返回 {s}")),
@@ -691,12 +701,13 @@ mod win {
         }
     }
 
-    /// Downloads `release` to `%TEMP%\DianmoSetup-<version>.exe`.
+    /// Downloads `release` to `%TEMP%` under its architecture-specific filename.
     pub fn download(release: &Release, progress: &dyn Fn(f32)) -> Result<PathBuf, String> {
         if release.url.is_empty() {
             return Err("这个版本没有安装包，请到发布页下载".into());
         }
-        let name: String = format!("DianmoSetup-{}.exe", release.version)
+        let name: String = installer_name(std::env::consts::ARCH, &release.version)
+            .ok_or("这个架构没有安装包")?
             .chars()
             .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
             .collect();
@@ -978,7 +989,7 @@ mod tests {
         // A pretend old version sees the latest release as new (what the automatic and the
         // manual check both do with `compare_version`).
         let fake = fake_from(Some("0.0.1")).unwrap();
-        assert!(matches!(parse_release(SAMPLE, &fake), Ok(CheckOutcome::Available(r)) if r.version == "0.2.0"));
+        assert!(matches!(parse_release(SAMPLE, &fake, "x86_64"), Ok(CheckOutcome::Available(r)) if r.version == "0.2.0"));
         assert_eq!(delay_from(Some("5000")), Some(5000));
         assert_eq!(delay_from(Some(" 0 ")), Some(0));
         assert_eq!(delay_from(Some("1m")), None);
@@ -1033,22 +1044,40 @@ mod tests {
     }"###;
 
     #[test]
+    fn update_selects_the_installed_architecture() {
+        let x64 = r#"{"name":"DianmoSetup-0.2.4.exe","browser_download_url":"https://example.org/x64","size":100}"#;
+        let arm = r#"{"name":"Dianmo-ARM64-Setup-0.2.4.exe","browser_download_url":"https://example.org/arm","size":200}"#;
+        for (assets, arch, expected, size) in [
+            (format!("{arm},{x64}"), "x86_64", "https://example.org/x64", 100),
+            (format!("{x64},{arm}"), "aarch64", "https://example.org/arm", 200),
+            (x64.to_owned(), "aarch64", "", 0),
+            (arm.to_owned(), "x86_64", "", 0),
+        ] {
+            let body = format!(r#"{{"tag_name":"v0.2.4","assets":[{assets}],"html_url":"https://example.org/release"}}"#);
+            let CheckOutcome::Available(release) = parse_release(&body, "0.2.3", arch).unwrap() else { panic!() };
+            assert_eq!(release.url, expected);
+            assert_eq!(release.size, size);
+            assert_eq!(release.page, "https://example.org/release");
+        }
+    }
+
+    #[test]
     fn release_parsing() {
-        let CheckOutcome::Available(r) = parse_release(SAMPLE, "0.1.0").unwrap() else { panic!() };
+        let CheckOutcome::Available(r) = parse_release(SAMPLE, "0.1.0", "x86_64").unwrap() else { panic!() };
         assert_eq!(r.version, "0.2.0");
         assert_eq!(r.tag, "v0.2.0");
         assert!(r.url.ends_with("/DianmoSetup-0.2.0.exe"));
         assert_eq!(r.size, 25165824);
         assert_eq!(r.sha256.as_deref(), Some("abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"));
         assert_eq!(r.notes, "新功能\n\n· 设置窗口：见 文档\n· 安装包\n\n修复\n· 语音模式");
-        assert_eq!(parse_release(SAMPLE, "0.2.0").unwrap(), CheckOutcome::UpToDate { latest: "0.2.0".into() });
-        assert_eq!(parse_release(SAMPLE, "0.3.0").unwrap(), CheckOutcome::UpToDate { latest: "0.2.0".into() });
+        assert_eq!(parse_release(SAMPLE, "0.2.0", "x86_64").unwrap(), CheckOutcome::UpToDate { latest: "0.2.0".into() });
+        assert_eq!(parse_release(SAMPLE, "0.3.0", "x86_64").unwrap(), CheckOutcome::UpToDate { latest: "0.2.0".into() });
         // No installer asset: still "available", url empty (the app opens the release page).
         let no_asset = SAMPLE.replace("DianmoSetup-0.2.0.exe\", \"size\"", "other.zip\", \"size\"");
-        let CheckOutcome::Available(r) = parse_release(&no_asset, "0.1.0").unwrap() else { panic!() };
+        let CheckOutcome::Available(r) = parse_release(&no_asset, "0.1.0", "x86_64").unwrap() else { panic!() };
         assert!(r.url.is_empty());
-        assert!(parse_release("{\"message\": \"Not Found\"}", "0.1.0").is_err());
-        assert!(parse_release("<html>", "0.1.0").is_err());
+        assert!(parse_release("{\"message\": \"Not Found\"}", "0.1.0", "x86_64").is_err());
+        assert!(parse_release("<html>", "0.1.0", "x86_64").is_err());
         assert_eq!(
             plain_notes("<a id=\"1.99.0-Language\"></a>\n\nLanguage\n--------\n- a < b <br>"),
             "Language\n--------\n· a < b"

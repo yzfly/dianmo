@@ -1,0 +1,134 @@
+name: Package and verify Windows installers
+on:
+  push:
+    branches: ['verify/v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Draft release tag containing bin-x64.zip and bin-arm64.zip
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    # GitHub requires push access to read a draft release.
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.download.outputs.version }}
+    steps:
+      - id: download
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_TAG: ${{ inputs.tag }}
+        run: |
+          tag=${REQUESTED_TAG:-${GITHUB_REF_NAME#verify/}}
+          [[ $tag =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]
+          version=${BASH_REMATCH[1]}
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir staged \
+            --pattern bin-x64.zip --pattern bin-arm64.zip
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-binaries
+          path: staged/
+          retention-days: 1
+          if-no-files-found: error
+
+  install:
+    needs: stage
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-11-arm
+            arch: arm64
+            prefix: Dianmo-ARM64-Setup
+          - runner: windows-2022
+            arch: x64
+            prefix: DianmoSetup
+    env:
+      VERSION: ${{ needs.stage.outputs.version }}
+      ARCH: ${{ matrix.arch }}
+      PREFIX: ${{ matrix.prefix }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-binaries
+          path: staged
+      - name: Compile dictionaries with the matching Rime engine and package
+        shell: pwsh
+        run: |
+          Expand-Archive "staged/bin-$env:ARCH.zip" bin
+          ./scripts/rime/fetch.ps1 -Arch $env:ARCH -RepoData data/rime
+          ./scripts/rime/stage.ps1 -Arch $env:ARCH -Out dist -Probe (Resolve-Path bin/probe.exe).Path
+          Copy-Item bin/dianmo.exe dist/
+          ./bin/dianmo-pack.exe bin/dianmo-setup.exe dist "$env:PREFIX-$env:VERSION.exe" --version $env:VERSION
+          if ($LASTEXITCODE) { throw 'Packaging failed' }
+      - name: Install, type Chinese, and uninstall
+        shell: pwsh
+        run: |
+          ./scripts/release/verify.ps1 -Setup "./$env:PREFIX-$env:VERSION.exe" -Version $env:VERSION -Arch $env:ARCH -Probe ./bin/probe.exe
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-${{ matrix.arch }}
+          path: ${{ matrix.prefix }}-${{ needs.stage.outputs.version }}.exe
+          retention-days: 3
+          if-no-files-found: error
+      - name: Prepare the existing x64 installation for the upgrade check
+        if: matrix.arch == 'x64'
+        shell: pwsh
+        run: |
+          $old = Join-Path $env:RUNNER_TEMP 'DianmoSetup-0.2.3.exe'
+          Invoke-WebRequest 'https://github.com/yzfly/dianmo/releases/download/v0.2.3/DianmoSetup-0.2.3.exe' -OutFile $old
+          if ((Get-FileHash $old).Hash -ne 'cd5b9576c0844aa851f75ca15f907b0b296c339db7565e0b8321397c463bba23') { throw 'Unexpected x64 upgrade fixture' }
+          $instance = 'PreviousRelease'
+          $profileDir = "$env:APPDATA/Dianmo-$instance"
+          $root = "$env:LOCALAPPDATA/Dianmo-$instance"
+          $exe = "$root/dianmo.exe"
+          if ((Start-Process $old -ArgumentList "/S /NORUN --instance $instance" -Wait -PassThru).ExitCode) { throw 'Previous x64 installer failed' }
+          Set-Content "$profileDir/settings.ini" 'fuzzy=z-zh' -Encoding ascii
+          $app = Start-Process $exe -ArgumentList "--hidden --no-elevate --instance $instance" -PassThru
+          $marker = "$profileDir/rime/build/dianmo-build.txt"
+          for ($i = 0; $i -lt 60 -and -not $app.HasExited -and -not (Test-Path $marker); $i++) { Start-Sleep -Seconds 1 }
+          if (-not (Test-Path $marker)) { throw 'Previous app did not build its fuzzy dictionary' }
+          if ((Start-Process $exe -ArgumentList "--quit --instance $instance" -Wait -PassThru).ExitCode) { throw 'Previous app did not exit cleanly' }
+          New-Item previous -ItemType Directory | Out-Null
+          Copy-Item $root previous/install -Recurse
+          Copy-Item $profileDir previous/profile -Recurse
+          Remove-Item previous/profile/dianmo.log
+      - uses: actions/upload-artifact@v7
+        if: matrix.arch == 'x64'
+        with:
+          name: previous-x64-install
+          path: previous/
+          retention-days: 1
+
+  upgrade:
+    needs: [stage, install]
+    runs-on: windows-11-arm
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: '{previous-x64-install,installer-arm64,windows-binaries}'
+          path: artifacts
+      - name: Upgrade the x64 install and fuzzy dictionary to ARM64
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.stage.outputs.version }}
+        run: |
+          Expand-Archive artifacts/windows-binaries/bin-arm64.zip bin
+          ./scripts/release/verify.ps1 -Setup "artifacts/installer-arm64/Dianmo-ARM64-Setup-$env:VERSION.exe" -Version $env:VERSION -Arch arm64 -Probe ./bin/probe.exe -PreviousInstall artifacts/previous-x64-install
