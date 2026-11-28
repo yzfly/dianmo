@@ -4,7 +4,7 @@ param(
   [Parameter(Mandatory)][string]$Version,
   [Parameter(Mandatory)][ValidateSet('arm64', 'x64')][string]$Arch,
   [Parameter(Mandatory)][string]$Probe,
-  [string]$PreviousSetup
+  [string]$PreviousInstall
 )
 $ErrorActionPreference = 'Stop'
 if ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString() -ne $Arch) {
@@ -36,14 +36,11 @@ Write-Host "Testing $Arch installer SHA256 $((Get-FileHash $Setup).Hash)"
 $profileDir = Join-Path $env:APPDATA "Dianmo-$instance"
 $marker = "$profileDir\rime\build\dianmo-build.txt"
 try {
-  if ($PreviousSetup) {
-    Run-Checked $PreviousSetup "/S /NORUN --instance $instance"
-    Set-Content "$profileDir\settings.ini" 'fuzzy=z-zh' -Encoding ascii
-    $oldApp = Start-Process $exe -ArgumentList "--hidden --no-elevate --instance $instance" -PassThru
-    for ($i = 0; $i -lt 60 -and -not $oldApp.HasExited -and -not (Test-Path $marker); $i++) { Start-Sleep -Seconds 1 }
+  if ($PreviousInstall) {
+    Copy-Item "$PreviousInstall/install" $root -Recurse
+    Copy-Item "$PreviousInstall/profile" $profileDir -Recurse
     $oldStamp = Get-Content $marker -Raw
-    Run-Checked $exe "--quit --instance $instance"
-    Remove-Item "$profileDir\dianmo.log"
+    Run-Checked $exe "--install --quiet --no-run --instance $instance"
   }
   Run-Checked $Setup "/S /NORUN --instance $instance"
   foreach ($path in $exe, "$root\rime.dll") { Assert-Machine $path }
@@ -60,7 +57,7 @@ try {
     Start-Sleep -Seconds 1
   }
   if (-not $ready) { Get-Content $log -Tail 30; throw 'Installed keyboard failed to start Rime' }
-  if ($PreviousSetup) {
+  if ($PreviousInstall) {
     $newStamp = $null
     for ($i = 0; $i -lt 60 -and -not $app.HasExited; $i++) {
       $newStamp = Get-Content $marker -Raw -ErrorAction SilentlyContinue
@@ -83,7 +80,7 @@ try {
     }
   }
   Test-ChineseInput
-  if ($PreviousSetup) { Test-ChineseInput @('--user', "$profileDir\rime") }
+  if ($PreviousInstall) { Test-ChineseInput @('--user', "$profileDir\rime") }
 } finally {
   if (Test-Path $exe) { Run-Checked $exe "--uninstall --quiet --delete-data --instance $instance" }
 }
