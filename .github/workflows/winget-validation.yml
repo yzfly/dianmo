@@ -16,20 +16,34 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: Install the signed WinGet client and dependencies for this Windows image
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = 'https://github.com/microsoft/winget-cli/releases/download/v1.29.380'
+          $bundle = "$env:RUNNER_TEMP/AppInstaller.msixbundle"
+          $deps = "$env:RUNNER_TEMP/WinGetDeps"
+          curl.exe --fail --silent --show-error --location "$base/Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle" --output $bundle
+          if ($LASTEXITCODE) { throw 'App Installer download failed' }
+          curl.exe --fail --silent --show-error --location "$base/DesktopAppInstaller_Dependencies.zip" --output "$deps.zip"
+          if ($LASTEXITCODE) { throw 'Dependency download failed' }
+          Expand-Archive "$deps.zip" $deps
+          $arch = if ($env:RUNNER_ARCH -eq 'ARM64') { 'arm64' } else { 'x64' }
+          $paths = @(Get-ChildItem "$deps/$arch/*" -File | Where-Object Extension -in '.msix','.appx' | ForEach-Object FullName)
+          if (!$paths) { throw "No app dependencies for $arch" }
+          Add-AppxPackage -Path $bundle -DependencyPath $paths -ForceApplicationShutdown
+          $wingetExe = Join-Path (Get-AppxPackage Microsoft.DesktopAppInstaller).InstallLocation 'winget.exe'
+          "WINGET_EXE=$wingetExe" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Validate, install, verify installed architecture and uninstall
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          if (!(Get-Command winget -ErrorAction SilentlyContinue) -or [version]((winget --version).TrimStart('v').Split('-')[0]) -lt [version]'1.28') {
-            Install-Module Microsoft.WinGet.Client -Repository PSGallery -Scope CurrentUser -Force
-            Repair-WinGetPackageManager -AllUsers -Latest -Force
-          }
           $PSNativeCommandUseErrorActionPreference = $true
-          winget --version
-          winget settings --enable LocalManifestFiles
+          & $env:WINGET_EXE --version
+          & $env:WINGET_EXE settings --enable LocalManifestFiles
           $manifest = './packaging/winget/0.2.4'
-          winget validate --manifest $manifest
-          winget install --manifest $manifest --silent --accept-source-agreements --accept-package-agreements --disable-interactivity
+          & $env:WINGET_EXE validate --manifest $manifest
+          & $env:WINGET_EXE install --manifest $manifest --silent --accept-source-agreements --accept-package-agreements --disable-interactivity
           $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Dianmo'
           $app = Get-ItemProperty -LiteralPath $key
           if ($app.DisplayName -ne '点墨' -or $app.Publisher -ne '云中江树' -or $app.DisplayVersion -ne '0.2.4') { throw 'Unexpected Apps and Features registration' }
@@ -40,6 +54,6 @@ jobs:
             if ([BitConverter]::ToUInt16($data, [BitConverter]::ToInt32($data, 0x3c) + 4) -ne $machine) { throw "Wrong architecture for $file on $os" }
           }
           Write-Host "Verified $os app, Rime DLL and uninstall registration"
-          winget uninstall --manifest $manifest --silent --accept-source-agreements --disable-interactivity
+          & $env:WINGET_EXE uninstall --manifest $manifest --silent --accept-source-agreements --disable-interactivity
           for ($i = 0; $i -lt 35 -and (Test-Path $app.InstallLocation); $i++) { Start-Sleep -Seconds 1 }
           if ((Test-Path $key) -or (Test-Path $app.InstallLocation)) { throw 'Uninstall left program files or an uninstall entry' }
