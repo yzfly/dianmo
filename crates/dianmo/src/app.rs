@@ -553,6 +553,7 @@ impl App for DianmoApp {
         platform::set_proxy(host.proxy());
         if let Some(kv) = view.as_any_mut().and_then(|a| a.downcast_mut::<KeyboardView>()) {
             kv.set_edit_area(self.settings.edit_area);
+            kv.set_t9_side(self.settings.t9_side);
             kv.set_pc_keyboard(self.settings.input_mode == InputMode::PcKeyboard);
             kv.set_voice_mode(self.voice_mode());
             kv.set_key_popup(self.settings.key_popup);

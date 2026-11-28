@@ -142,6 +142,7 @@ fn height_label(v: f32) -> String {
 fn keyboard(m: &SettingsModel) -> Vec<Block> {
     let (lp_opts, lp_sel) =
         seg(&[("短", LongPress::Short), ("中", LongPress::Medium), ("长", LongPress::Long)], m.long_press, A::SetLongPress);
+    let (t9_opts, t9_sel) = seg(&[("左侧", Side::Left), ("右侧", Side::Right)], m.t9_side, A::SetT9Side);
     let (side_opts, side_sel) = seg(&[("靠左", Side::Left), ("靠右", Side::Right)], m.ball_side, A::SetBallSide);
     let mut side = Row::new("ball_side", "悬浮球位置").desc("语音球默认停靠在屏幕哪一边，拖动后会记住").segmented(side_opts, side_sel);
     if !m.ball {
@@ -149,7 +150,7 @@ fn keyboard(m: &SettingsModel) -> Vec<Block> {
     }
     vec![
         group(
-            "尺寸",
+            "尺寸与布局",
             vec![
                 Row::new("height", "键盘高度").desc("觉得按键太小或挡住内容时调整").control(Control::Slider(SliderSpec {
                     value: m.keyboard_height,
@@ -163,6 +164,9 @@ fn keyboard(m: &SettingsModel) -> Vec<Block> {
                 Row::new("edit_area", "横屏显示编辑区")
                     .desc("宽屏时在键盘右侧放撤销、复制、粘贴等常用编辑键")
                     .switch(m.edit_area, A::SetEditArea),
+                Row::new("t9_side", "九宫格输入布局")
+                    .desc("宽屏时九宫格拼音键所在的一侧，数字区放在另一侧")
+                    .segmented(t9_opts, t9_sel),
             ],
         ),
         group(

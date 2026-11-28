@@ -54,6 +54,7 @@
 | 44 | 2026-10-07 | 开发结束，把清理做了 | ✅ Surface：删 DianmoGui 任务、`C:\Users\wecode\claude`、所有开发工作目录与安装包（保留工具链和 Rime 数据）；R2 安装脚本已删；服务器 `cargo clean` 释放 8.5GB，dist 只留 0.2.2 |
 | 45 | 2026-10-31 | 增加可选的「单击 / 双击输入框唤起键盘」，参考社区 issue #1 的修改。默认保持单击，双击模式减少误触，键盘已显示时单击切换输入框仍正常 | ✅ v0.2.3 已发布（GitHub Release；未替换 Surface 上的现用安装，等它自己检查更新）：设置「常规 › 点几下弹出」，判定在 `dianmo-ui/src/autoshow.rs`；T9 单测与 Windows 交叉构建通过，Surface 注入触摸验收 19/19 通过；真实手指、笔、控制台里的双击未验证。见 docs/status/dianmo.md 同名一节 |
 | 46 | 2026-11-27 | [社区 issue #2](https://github.com/yzfly/dianmo/issues/2) 请求 Windows ARM64 版，同时支持 x64 | v0.2.4 提供两个架构的原生安装包，下载说明见 README |
+| 47 | 2026-11-28 | [社区 issue #4](https://github.com/yzfly/dianmo/issues/4) 希望右手能方便地输入九宫格拼音 | 设置「键盘 › 九宫格输入布局」可选左侧或右侧，宽屏默认九宫格在右、数字区在左，记住选择 |
 
 ## 待清理 / 收尾
 

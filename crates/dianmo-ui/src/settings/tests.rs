@@ -122,6 +122,18 @@ fn auto_show_click_chooses_single_or_double_and_needs_auto_show() {
 }
 
 #[test]
+fn keyboard_page_selects_t9_side() {
+    let mut t = T::new(960.0, 680.0);
+    t.v.set_page(Page::Keyboard);
+    assert_eq!(t.v.model().t9_side, Side::Right);
+    for (option, side) in [("t9_side/左侧", Side::Left), ("t9_side/右侧", Side::Right)] {
+        t.tap(option);
+        assert_eq!(t.take_actions(), vec![SettingsAction::SetT9Side(side)]);
+        assert_eq!(t.v.model().t9_side, side);
+    }
+}
+
+#[test]
 fn nav_switches_pages() {
     let mut t = T::new(960.0, 680.0);
     let (x, y) = t.v.element_center("键盘").unwrap();

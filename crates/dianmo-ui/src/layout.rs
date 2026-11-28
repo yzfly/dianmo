@@ -4,7 +4,7 @@
 use dianmo_core::{Action, EditKey, KeyChord, KeyCode, Schema};
 
 use crate::canvas::Rect;
-use crate::settings::ShuangpinScheme;
+use crate::settings::{ShuangpinScheme, Side};
 
 /// Segoe MDL2 Assets code points (present on Windows 10; Segoe Fluent Icons keeps them).
 pub mod icon {
@@ -1297,9 +1297,9 @@ fn pad_columns(area: Rect) -> (f32, f32) {
     (side, main)
 }
 
-pub(crate) fn build_t9(m: &Metrics, ctx: &BuildCtx) -> Built {
+pub(crate) fn build_t9(m: &Metrics, ctx: &BuildCtx, t9_side: Side) -> Built {
     if m.wide {
-        return build_t9_wide(m, ctx);
+        return build_t9_wide(m, ctx, t9_side);
     }
     let area = m.keys_area();
     let (side, main) = pad_columns(area);
@@ -1375,14 +1375,23 @@ fn pad_unit(area: Rect, units: f32) -> f32 {
 
 /// Wide T9: the thumb pad keeps its size; the rest of the width holds a punctuation block and
 /// a digit pad (digits are typed directly, not through the 123 panel).
-fn build_t9_wide(m: &Metrics, ctx: &BuildCtx) -> Built {
+fn build_t9_wide(m: &Metrics, ctx: &BuildCtx, t9_side: Side) -> Built {
     let area = m.keys_area();
-    const UNITS: f32 = 1.5 + 5.1 + 1.5 + 0.5 + 2.1 + 0.4 + 3.3;
+    const T9: f32 = 1.5 + 5.1 + 1.5;
+    const DIGITS: f32 = 3.3;
+    const PUNCT: f32 = 2.1;
+    const T9_GAP: f32 = 0.5;
+    const DIGIT_GAP: f32 = 0.4;
+    const UNITS: f32 = T9 + T9_GAP + PUNCT + DIGIT_GAP + DIGITS;
     let u = pad_unit(area, UNITS);
     let (y0, h) = m.grid_rows(4);
     let side = 1.5 * u;
     let main = 1.7 * u;
-    let x_col = area.x + (area.w - UNITS * u) / 2.0;
+    let left = area.x + (area.w - UNITS * u) / 2.0;
+    let (x_col, x_p, x_d) = match t9_side {
+        Side::Left => (left, left + (T9 + T9_GAP) * u, left + (UNITS - DIGITS) * u),
+        Side::Right => (left + (UNITS - T9) * u, left + (DIGITS + DIGIT_GAP) * u, left),
+    };
     let x_main = x_col + side;
     let mut keys = t9_main_keys(x_main, main, y0, h);
     t9_right_column(&mut keys, x_main + 3.0 * main, side, y0, h);
@@ -1391,7 +1400,6 @@ fn build_t9_wide(m: &Metrics, ctx: &BuildCtx) -> Built {
     keys.push(sym);
     t9_bottom(&mut keys, x_main, 3.0 * main, y0 + 3.0 * h, h, ctx);
     // Punctuation block, 2 × 4.
-    let x_p = x_main + 3.0 * main + side + 0.5 * u;
     let punct = if ctx.zh_punct { WIDE_T9_PUNCT_ZH } else { WIDE_T9_PUNCT_EN };
     for (i, p) in punct.iter().enumerate() {
         let mut k = Key::text(p).scaled(0.85);
@@ -1400,7 +1408,6 @@ fn build_t9_wide(m: &Metrics, ctx: &BuildCtx) -> Built {
         keys.push(k);
     }
     // Digit pad, 1 2 3 on top like a phone; 0 is wide.
-    let x_d = x_p + 2.1 * u + 0.4 * u;
     let dw = 1.1 * u;
     for (i, d) in ["1", "2", "3", "4", "5", "6", "7", "8", "9"].iter().enumerate() {
         let mut k = Key::text(d).scaled(0.95);

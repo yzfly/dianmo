@@ -1019,6 +1019,28 @@ fn toolbar_arrows_hold_to_line_ends_and_pc_keys_panel() {
 }
 
 #[test]
+fn wide_t9_side_moves_whole_pads_and_the_spelling_column() {
+    let mut h = H::wide(st(true, Schema::T9, "64", &["你"]));
+    h.v.set_t9_spellings(vec!["ni".into()]);
+    for (step, side) in [Side::Right, Side::Left, Side::Right].into_iter().enumerate() {
+        assert_eq!(h.v.set_t9_side(side), step != 0, "the initial side is right");
+        let (column, _) = h.v.column.unwrap();
+        let first = (column.x + column.w / 2.0, column.y + h.v.column_item_h() / 2.0);
+        let punct = h.at("？").0;
+        if side == Side::Right {
+            assert!(h.at("3").0 < punct && punct < first.0);
+        } else {
+            assert!(h.at("重输").0 < punct && punct < h.at("1").0);
+        }
+        assert!(first.0 < h.at("ABC").0 && h.at("ABC").0 < h.at("DEF").0);
+        assert!(h.at("1").0 < h.at("2").0 && h.at("2").0 < h.at("3").0);
+        assert_eq!(h.tap_at(first), vec![input(Action::PickSpelling("ni".into()))]);
+        assert_eq!(h.tap("ABC"), chars("2"));
+        assert_eq!(h.tap("2"), vec![text("2")]);
+    }
+}
+
+#[test]
 fn wide_t9_and_numbers_have_direct_digits() {
     let mut h = H::wide(st(true, Schema::T9, "", &[]));
     assert_eq!(h.tap("ABC"), chars("2"), "T9 keys still compose");

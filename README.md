@@ -50,7 +50,7 @@ Surface 拆掉键盘后只剩触屏，而 Windows 上的中文输入是为实体
   </tr>
   <tr>
     <td align="center"><sub>小鹤双拼：键面标注韵母</sub></td>
-    <td align="center"><sub>九宫格：右侧常用标点和数字小键盘</sub></td>
+    <td align="center"><sub>九宫格输入布局可选左侧（图示）或右侧（默认），数字区在另一侧</sub></td>
   </tr>
 </table>
 

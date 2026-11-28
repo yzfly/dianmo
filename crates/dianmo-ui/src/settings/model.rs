@@ -443,6 +443,7 @@ pub struct SettingsModel {
     pub keyboard_height: f32,
     /// Landscape: edit area (撤销、复制、粘贴…) on the right.
     pub edit_area: bool,
+    pub t9_side: Side,
     /// Bubble above pressed keys.
     pub key_popup: bool,
     /// Key click sound.
@@ -512,6 +513,7 @@ impl Default for SettingsModel {
             layout: LayoutChoice::Pinyin,
             keyboard_height: 1.0,
             edit_area: true,
+            t9_side: Side::Right,
             key_popup: true,
             key_sound: false,
             key_sound_volume: KeySoundVolume::Medium,
@@ -575,6 +577,7 @@ pub enum SettingsAction {
     SetLayout(LayoutChoice),
     SetKeyboardHeight(f32),
     SetEditArea(bool),
+    SetT9Side(Side),
     SetKeyPopup(bool),
     SetKeySound(bool),
     SetKeySoundVolume(KeySoundVolume),
@@ -648,6 +651,7 @@ impl SettingsModel {
             A::SetLayout(v) => set(&mut self.layout, v),
             A::SetKeyboardHeight(v) => set(&mut self.keyboard_height, v.clamp(0.7, 1.5)),
             A::SetEditArea(v) => set(&mut self.edit_area, v),
+            A::SetT9Side(v) => set(&mut self.t9_side, v),
             A::SetKeyPopup(v) => set(&mut self.key_popup, v),
             A::SetKeySound(v) => set(&mut self.key_sound, v),
             A::SetKeySoundVolume(v) => set(&mut self.key_sound_volume, v),

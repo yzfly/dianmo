@@ -13,7 +13,7 @@ use std::path::Path;
 use dianmo_core::Schema;
 use dianmo_ui::settings::{
     AutoShowClick, CandidateSize, FuzzyPair, InputMode, KeySoundStyle, KeySoundVolume, LongPress, ShuangpinScheme,
-    ThemeChoice,
+    Side, ThemeChoice,
 };
 
 /// One registry DWORD as it was before Dianmo touched it (`None` = value absent).
@@ -39,6 +39,7 @@ pub struct Settings {
     pub auto_show_click: AutoShowClick,
     /// Wide (landscape) layout: two-column edit area on the right (撤销、复制、粘贴 …).
     pub edit_area: bool,
+    pub t9_side: Side,
     /// 键盘 / 语音球 (the floating ball starts/stops voice input; the keyboard doesn't pop up for
     /// text fields) / 电脑键盘 (pass-through PC keys). Replaces the old `voice_mode` and
     /// `pc_keyboard` keys, which are still read.
@@ -100,6 +101,7 @@ impl Default for Settings {
             auto_show: true,
             auto_show_click: AutoShowClick::Single,
             edit_area: true,
+            t9_side: Side::Right,
             input_mode: InputMode::Keyboard,
             voice_engine: "wetype".to_owned(),
             voice_doubao_exe: String::new(),
@@ -161,6 +163,7 @@ fn fmt_saved(v: SavedDword) -> String {
 
 /// `(value, setting string)` tables for the enum settings.
 const THEMES: [(ThemeChoice, &str); 3] = [(ThemeChoice::System, "system"), (ThemeChoice::Light, "light"), (ThemeChoice::Dark, "dark")];
+const SIDES: [(Side, &str); 2] = [(Side::Left, "left"), (Side::Right, "right")];
 const MODES: [(InputMode, &str); 3] =
     [(InputMode::Keyboard, "keyboard"), (InputMode::VoiceBall, "voice"), (InputMode::PcKeyboard, "pc")];
 const AUTO_SHOW_CLICKS: [(AutoShowClick, &str); 2] =
@@ -215,6 +218,7 @@ impl Settings {
                 "auto_show" => s.auto_show = parse_bool(v).unwrap_or(s.auto_show),
                 "auto_show_click" => s.auto_show_click = lookup(&AUTO_SHOW_CLICKS, v).unwrap_or(s.auto_show_click),
                 "edit_area" => s.edit_area = parse_bool(v).unwrap_or(s.edit_area),
+                "t9_side" => s.t9_side = lookup(&SIDES, v).unwrap_or(s.t9_side),
                 "input_mode" => mode = lookup(&MODES, v),
                 "pc_keyboard" => pc_keyboard = parse_bool(v).unwrap_or(false),
                 "voice_mode" => voice_mode = parse_bool(v).unwrap_or(false),
@@ -299,6 +303,7 @@ impl Settings {
         let _ = writeln!(out, "auto_show={}", self.auto_show);
         let _ = writeln!(out, "auto_show_click={}", name_of(&AUTO_SHOW_CLICKS, self.auto_show_click));
         let _ = writeln!(out, "edit_area={}", self.edit_area);
+        let _ = writeln!(out, "t9_side={}", name_of(&SIDES, self.t9_side));
         let _ = writeln!(out, "input_mode={}", name_of(&MODES, self.input_mode));
         let _ = writeln!(out, "height={}", self.height);
         let _ = writeln!(out, "voice_engine={}", self.voice_engine);
@@ -383,6 +388,7 @@ mod tests {
             auto_show: false,
             auto_show_click: AutoShowClick::Double,
             edit_area: false,
+            t9_side: Side::Left,
             input_mode: InputMode::PcKeyboard,
             voice_engine: "doubao".to_owned(),
             voice_doubao_exe: r"C:\Tools\DouBaoVoice 1.2.exe".to_owned(),
@@ -433,6 +439,8 @@ mod tests {
         assert_eq!(Settings::parse("auto_show_click=single").auto_show_click, AutoShowClick::Single);
         assert_eq!(Settings::parse("auto_show_click=bogus").auto_show_click, AutoShowClick::Single);
         assert!(s.edit_area, "default on");
+        assert_eq!(s.t9_side, Side::Right);
+        assert_eq!(Settings::parse("t9_side=bogus").t9_side, Side::Right);
         assert!(!Settings::parse("edit_area=off").edit_area);
         assert_eq!(s.saved_tabtip, None);
         // Half a saved pair is ignored.

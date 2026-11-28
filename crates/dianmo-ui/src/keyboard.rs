@@ -27,7 +27,7 @@ use crate::layout::{
 };
 use crate::pc::LOCK_HELD;
 use crate::scroll::{FRAME_MS, Scroller, VelocityTracker};
-use crate::settings::{CandidateSize, ShuangpinScheme};
+use crate::settings::{CandidateSize, ShuangpinScheme, Side};
 use crate::theme::{Theme, ThemeKind};
 use crate::view::{ClipItem, InputState, KeyClick, PointerEvent, PointerPhase, Response, UiAction, View};
 
@@ -175,6 +175,7 @@ pub struct KeyboardView {
     last_mod_tap: [Option<u64>; 5],
     /// Wide 26-key layout shows the edit area (user setting).
     pub(crate) edit_area: bool,
+    t9_side: Side,
     pub(crate) keys: Vec<Key>,
     pub(crate) bar_keys: Vec<Key>,
     pub(crate) column: Option<(Rect, ColumnKind)>,
@@ -287,6 +288,7 @@ impl KeyboardView {
             latch: [Latch::Off; 5],
             last_mod_tap: [None; 5],
             edit_area: true,
+            t9_side: Side::Right,
             keys: Vec::new(),
             bar_keys: Vec::new(),
             column: None,
@@ -443,6 +445,15 @@ impl KeyboardView {
 
     pub fn edit_area(&self) -> bool {
         self.edit_area
+    }
+
+    pub fn set_t9_side(&mut self, side: Side) -> bool {
+        if self.t9_side == side {
+            return false;
+        }
+        self.t9_side = side;
+        self.rebuild();
+        true
     }
 
     /// Whether the current size uses the wide (Surface landscape) layout.
@@ -772,7 +783,7 @@ impl KeyboardView {
         };
         let built = match self.panel {
             Panel::Keys if self.pc => layout::build_pc_keyboard(&self.m, &ctx),
-            Panel::Keys if ctx.layout == Layout::T9 => layout::build_t9(&self.m, &ctx),
+            Panel::Keys if ctx.layout == Layout::T9 => layout::build_t9(&self.m, &ctx, self.t9_side),
             Panel::Keys => layout::build_letters(&self.m, &ctx),
             Panel::Numbers => layout::build_numbers(&self.m, &ctx),
             Panel::Symbols(tab) => layout::build_symbols(&self.m, tab),

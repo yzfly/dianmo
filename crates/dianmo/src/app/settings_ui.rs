@@ -365,6 +365,7 @@ impl DianmoApp {
             A::SetLayout(l) => self.set_layout(l, view, host),
             A::SetKeyboardHeight(h) => self.apply_height(h, view, host),
             A::SetEditArea(on) => repaint_if(keyboard_view(view).is_some_and(|kv| kv.set_edit_area(on))),
+            A::SetT9Side(side) => repaint_if(keyboard_view(view).is_some_and(|kv| kv.set_t9_side(side))),
             A::SetKeyPopup(on) => {
                 if let Some(kv) = keyboard_view(view) {
                     kv.set_key_popup(on);
@@ -604,6 +605,7 @@ impl DianmoApp {
         let mut r = self.apply_theme(view, host);
         if let Some(kv) = keyboard_view(view) {
             r.repaint |= kv.set_edit_area(self.settings.edit_area);
+            r.repaint |= kv.set_t9_side(self.settings.t9_side);
             kv.set_key_popup(self.settings.key_popup);
             kv.set_long_press_ms(self.settings.long_press.millis());
             r.repaint |= kv.set_candidate_size(self.settings.candidate_size);
