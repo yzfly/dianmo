@@ -105,6 +105,7 @@ pub fn model(s: &Settings, sys: &SysState) -> SettingsModel {
         layout: layout_choice(s),
         keyboard_height: s.height,
         edit_area: s.edit_area,
+        t9_side: s.t9_side,
         key_popup: s.key_popup,
         key_sound: s.key_sound,
         key_sound_volume: s.key_sound_volume,
@@ -164,6 +165,7 @@ pub fn apply(s: &mut Settings, a: &SettingsAction) -> bool {
         }
         A::SetKeyboardHeight(h) => set(&mut s.height, if h.is_finite() { h.clamp(0.7, 1.5) } else { 1.0 }),
         A::SetEditArea(v) => set(&mut s.edit_area, *v),
+        A::SetT9Side(v) => set(&mut s.t9_side, *v),
         A::SetKeyPopup(v) => set(&mut s.key_popup, *v),
         A::SetKeySound(v) => set(&mut s.key_sound, *v),
         A::SetKeySoundVolume(v) => set(&mut s.key_sound_volume, *v),
@@ -282,6 +284,7 @@ mod tests {
             A::SetLayout(LayoutChoice::T9),
             A::SetKeyboardHeight(1.25),
             A::SetEditArea(false),
+            A::SetT9Side(Side::Left),
             A::SetKeyPopup(false),
             A::SetKeySound(true),
             A::SetKeySoundVolume(KeySoundVolume::Low),
