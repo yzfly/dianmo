@@ -1,0 +1,45 @@
+name: Verify WinGet manifest
+on:
+  push:
+    branches: ['check/winget-0.2.4']
+permissions:
+  contents: read
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Validate, install, verify installed architecture and uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (!(Get-Command winget -ErrorAction SilentlyContinue) -or [version]((winget --version).TrimStart('v').Split('-')[0]) -lt [version]'1.28') {
+            Install-Module Microsoft.WinGet.Client -Repository PSGallery -Scope CurrentUser -Force
+            Repair-WinGetPackageManager -AllUsers -Latest -Force
+          }
+          $PSNativeCommandUseErrorActionPreference = $true
+          winget --version
+          winget settings --enable LocalManifestFiles
+          $manifest = './packaging/winget/0.2.4'
+          winget validate --manifest $manifest
+          winget install --manifest $manifest --silent --accept-source-agreements --accept-package-agreements --disable-interactivity
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Dianmo'
+          $app = Get-ItemProperty -LiteralPath $key
+          if ($app.DisplayName -ne '点墨' -or $app.Publisher -ne '云中江树' -or $app.DisplayVersion -ne '0.2.4') { throw 'Unexpected Apps and Features registration' }
+          $os = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
+          $machine = @{ X64 = 0x8664; Arm64 = 0xaa64 }[$os]
+          foreach ($file in 'dianmo.exe', 'rime.dll') {
+            $data = [IO.File]::ReadAllBytes((Join-Path $app.InstallLocation $file))
+            if ([BitConverter]::ToUInt16($data, [BitConverter]::ToInt32($data, 0x3c) + 4) -ne $machine) { throw "Wrong architecture for $file on $os" }
+          }
+          Write-Host "Verified $os app, Rime DLL and uninstall registration"
+          winget uninstall --manifest $manifest --silent --accept-source-agreements --disable-interactivity
+          for ($i = 0; $i -lt 35 -and (Test-Path $app.InstallLocation); $i++) { Start-Sleep -Seconds 1 }
+          if ((Test-Path $key) -or (Test-Path $app.InstallLocation)) { throw 'Uninstall left program files or an uninstall entry' }
