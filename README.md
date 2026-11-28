@@ -179,6 +179,16 @@ Surface 拆掉键盘后只剩触屏，而 Windows 上的中文输入是为实体
 
 ## 安装
 
+**通过 WinGet 安装**。点墨的包标识是 `yzfly.Dianmo`。社区源收录后，运行下面的命令，WinGet 会自动选择 ARM64 或 x64 安装包。
+
+```powershell
+winget install --id yzfly.Dianmo --exact --source winget
+```
+
+如果 WinGet 提示找不到软件包，可查看[社区源收录进度](https://github.com/microsoft/winget-pkgs/pull/491680)，或按下面的说明直接下载安装包。
+
+**直接下载安装包**
+
 在 Windows「设置 › 系统 › 关于」查看「系统类型」，从[最新发布页](https://github.com/yzfly/dianmo/releases/latest)选择对应的安装包。
 
 | 系统类型 | 安装包 |
