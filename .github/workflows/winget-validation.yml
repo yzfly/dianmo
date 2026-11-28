@@ -60,7 +60,7 @@ jobs:
             }
             $file = Join-Path ([IO.Path]::GetTempPath()) "WinGet/yzfly.Dianmo.0.2.4/$filename"
             if ((Get-FileHash -LiteralPath $file).Hash -ne $expected) { throw 'Unexpected installer' }
-            Add-Type -AssemblyName UIAutomationClient
+            Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
             $tree = [Windows.Automation.TreeScope]::Descendants
             function Find-ByName($parent, $name) {
               $condition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $name)
