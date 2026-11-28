@@ -34,16 +34,23 @@ jobs:
           Add-AppxPackage -Path $bundle -DependencyPath $paths -ForceApplicationShutdown
           $wingetExe = Join-Path (Get-AppxPackage Microsoft.DesktopAppInstaller).InstallLocation 'winget.exe'
           "WINGET_EXE=$wingetExe" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
-      - name: Validate, install, verify installed architecture and uninstall
+      - name: Validate the manifest
+        timeout-minutes: 2
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           & $env:WINGET_EXE --version
+          & $env:WINGET_EXE source remove --name msstore
           & $env:WINGET_EXE settings --enable LocalManifestFiles
           $manifest = './packaging/winget/0.2.4'
           & $env:WINGET_EXE validate --manifest $manifest
-          & $env:WINGET_EXE install --manifest $manifest --silent --accept-source-agreements --accept-package-agreements --disable-interactivity
+      - name: Install using the automatically selected architecture
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          & $env:WINGET_EXE install --manifest ./packaging/winget/0.2.4 --silent --accept-source-agreements --accept-package-agreements --disable-interactivity
           $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Dianmo'
           $app = Get-ItemProperty -LiteralPath $key
           if ($app.DisplayName -ne '点墨' -or $app.Publisher -ne '云中江树' -or $app.DisplayVersion -ne '0.2.4') { throw 'Unexpected Apps and Features registration' }
@@ -54,6 +61,20 @@ jobs:
             if ([BitConverter]::ToUInt16($data, [BitConverter]::ToInt32($data, 0x3c) + 4) -ne $machine) { throw "Wrong architecture for $file on $os" }
           }
           Write-Host "Verified $os app, Rime DLL and uninstall registration"
-          & $env:WINGET_EXE uninstall --manifest $manifest --silent --accept-source-agreements --disable-interactivity
+      - name: Uninstall the registered application
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Dianmo'
+          $app = Get-ItemProperty -LiteralPath $key
+          & $env:WINGET_EXE uninstall --manifest ./packaging/winget/0.2.4 --silent --accept-source-agreements --disable-interactivity
           for ($i = 0; $i -lt 35 -and (Test-Path $app.InstallLocation); $i++) { Start-Sleep -Seconds 1 }
           if ((Test-Path $key) -or (Test-Path $app.InstallLocation)) { throw 'Uninstall left program files or an uninstall entry' }
+      - name: Capture Windows diagnostics
+        if: failure()
+        shell: pwsh
+        run: |
+          Get-Content "$env:TEMP/DianmoSetup.log" -Tail 20 -ErrorAction SilentlyContinue
+          $dir = "$env:LOCALAPPDATA/Packages/Microsoft.DesktopAppInstaller_8wekyb3d8bbwe/LocalState/DiagOutputDir"
+          Get-ChildItem $dir -Filter '*.log' | Sort-Object LastWriteTime -Descending | Select-Object -First 1 | Get-Content -Tail 35
