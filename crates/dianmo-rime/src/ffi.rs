@@ -304,7 +304,7 @@ mod tests {
     use super::*;
     use std::mem::{offset_of, size_of};
 
-    // Layouts for 64-bit targets (Dianmo only ships x64).
+    // Layouts for 64-bit targets (x64 and ARM64).
     #[test]
     #[cfg(target_pointer_width = "64")]
     fn layouts_match_rime_api_h() {

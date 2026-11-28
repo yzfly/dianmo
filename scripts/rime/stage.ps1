@@ -1,7 +1,7 @@
 <#
   Assemble what Dianmo needs at runtime for the Rime engine into <Out>:
 
-    powershell -ExecutionPolicy Bypass -File stage.ps1 -Out <dir> [-Data C:\dev\dianmo-data] [-Probe <probe.exe>] [-Verify]
+    powershell -ExecutionPolicy Bypass -File stage.ps1 -Out <dir> [-Arch x64|arm64] [-Data <dir>] [-Probe <probe.exe>] [-Verify]
 
   Result (only runtime files; dictionary sources are not shipped):
     <Out>\rime.dll
@@ -23,18 +23,32 @@
 #>
 param(
   [Parameter(Mandatory = $true)][string]$Out,
-  [string]$Data = 'C:\dev\dianmo-data',
+  [string]$Data = '',
   [string]$Probe = '',
-  [switch]$Verify
+  [switch]$Verify,
+  [ValidateSet('x64', 'arm64')][string]$Arch = $(if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -or $env:PROCESSOR_ARCHITEW6432 -eq 'ARM64') { 'arm64' } else { 'x64' })
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
+if (-not $Data) {
+  $Data = if ($Arch -eq 'arm64') { 'C:\dev\dianmo-data-arm64' } else { 'C:\dev\dianmo-data' }
+}
 $dll = Join-Path $Data 'librime\rime.dll'
 $shared = Join-Path $Data 'rime'
 $build = Join-Path $shared 'build'
 foreach ($p in $dll, (Join-Path $shared 'default.yaml'), (Join-Path $shared 'default.custom.yaml')) {
   if (-not (Test-Path $p)) { throw "missing $p (run scripts\rime\fetch.ps1 -RepoData <repo>\data\rime first)" }
+}
+# A reused -Data override must contain the requested runtime.
+$pe = [IO.BinaryReader]::new([IO.File]::OpenRead($dll))
+try {
+  $pe.BaseStream.Position = 0x3c
+  $pe.BaseStream.Position = $pe.ReadUInt32()
+  $expected = if ($Arch -eq 'arm64') { 0xaa64 } else { 0x8664 }
+  if ($pe.ReadUInt32() -ne 0x4550 -or $pe.ReadUInt16() -ne $expected) { throw "$dll is not a Windows $Arch DLL" }
+} finally {
+  $pe.Dispose()
 }
 if ($Probe -and -not (Test-Path $Probe)) { throw "probe not found: $Probe" }
 

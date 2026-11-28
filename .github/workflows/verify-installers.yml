@@ -1,0 +1,52 @@
+name: Verify Windows installers
+on:
+  push:
+    branches: ['verify/v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Draft release tag containing both installers and architecture-specific probes
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-11-arm
+            arch: arm64
+            prefix: Dianmo-ARM64-Setup
+          - runner: windows-2022
+            arch: x64
+            prefix: DianmoSetup
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download staged release files
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_TAG: ${{ inputs.tag }}
+          PREFIX: ${{ matrix.prefix }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          $tag = if ($env:REQUESTED_TAG) { $env:REQUESTED_TAG } else { $env:GITHUB_REF_NAME -replace '^verify/', '' }
+          if ($tag -notmatch '^v(\d+\.\d+\.\d+)$') { throw "Invalid release tag $tag" }
+          $version = $Matches[1]
+          $setup = "$env:PREFIX-$version.exe"
+          gh release download $tag --repo $env:GITHUB_REPOSITORY --pattern $setup --pattern "probe-$env:ARCH.exe" --dir $env:RUNNER_TEMP
+          if ($LASTEXITCODE) { throw "Release download failed" }
+          "SETUP=$env:RUNNER_TEMP\$setup" >> $env:GITHUB_ENV
+          "VERSION=$version" >> $env:GITHUB_ENV
+      - name: Install, type Chinese, and uninstall
+        shell: pwsh
+        run: |
+          ./scripts/release/verify.ps1 -Setup $env:SETUP -Version $env:VERSION -Arch ${{ matrix.arch }} -Probe "$env:RUNNER_TEMP/probe-${{ matrix.arch }}.exe"

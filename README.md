@@ -179,16 +179,23 @@ Surface 拆掉键盘后只剩触屏，而 Windows 上的中文输入是为实体
 
 ## 安装
 
-1. 从 [Releases](https://github.com/yzfly/dianmo/releases/latest) 下载 `DianmoSetup-0.1.0.exe`，双击运行。
+在 Windows「设置 › 系统 › 关于」查看「系统类型」，从[最新发布页](https://github.com/yzfly/dianmo/releases/latest)选择对应的安装包。
+
+| 系统类型 | 安装包 |
+|---|---|
+| 基于 ARM 的处理器（如骁龙） | `Dianmo-ARM64-Setup-<版本>.exe` |
+| 基于 x64 的处理器（Intel、AMD） | `DianmoSetup-<版本>.exe` |
+
+1. 双击下载的安装包。
 2. 安装包还没有代码签名，Windows SmartScreen 可能提示「Windows 已保护你的电脑」：点 **更多信息 → 仍要运行**。
 3. 安装过程中会请求**一次**管理员权限：用来注册「以最高权限运行」的计划任务，这样点墨才能在管理员窗口里输入。拒绝也能正常安装和使用，只是不能给管理员窗口打字，以后可以在「设置 › 常规」里一键修复。
 4. 装好后点墨自动启动，并打开新手引导。桌面和开始菜单有「点墨」，开始菜单还有「点墨设置」。
 
-点墨安装在当前用户的 `%LOCALAPPDATA%\Dianmo`，不写系统目录。开机自启默认关闭，可在「设置 › 常规」里打开。「设置 › 关于」里可以检查更新，有新版时点一下即可下载安装。
+点墨安装在当前用户的 `%LOCALAPPDATA%\Dianmo`，不写系统目录。开机自启默认关闭，可在「设置 › 常规」里打开。「设置 › 关于」里可以检查更新，有新版时会下载与当前点墨架构匹配的安装包。在 ARM 电脑上已安装 x64 版的用户，可手动运行一次 ARM64 安装包，沿用已有设置与用户词库。
 
 **卸载**：在 Windows「设置 › 应用」（应用和功能）里找到「点墨」卸载。卸载时会询问是否保留个人数据（设置、词库、固定的剪贴板条目），并恢复系统触摸键盘的设置。
 
-**系统要求**：Windows 10 1903 及以上或 Windows 11，x64；建议有触摸屏。目前主要在 Surface Pro 9（Windows 10 21H2）上开发和实测，其他设备欢迎[反馈](https://github.com/yzfly/dianmo/issues)。
+**系统要求**：x64 支持 Windows 10 1903 及以上或 Windows 11。ARM64 版在 Windows 11 上验证。建议有触摸屏。目前主要在 Surface Pro 9（Windows 10 21H2）上开发和实测，其他设备欢迎[反馈](https://github.com/yzfly/dianmo/issues)。
 
 ## 使用技巧
 
@@ -284,41 +291,30 @@ Windows 不允许普通权限的程序往管理员权限的窗口（比如管理
 
 ## 从源码构建
 
-点墨是一个 Rust workspace，Windows 程序用 `x86_64-pc-windows-gnullvm` 工具链构建，不需要 Visual Studio。
-
-**环境**
-
-- 最新的 Rust stable（至少 1.88，用到了 edition 2024 和 let chains），加上目标：`rustup target add x86_64-pc-windows-gnullvm`
-- [llvm-mingw](https://github.com/mstorsjo/llvm-mingw)（提供 clang、lld），把它的 `bin` 加进 `PATH`
-- `.cargo/config.toml` 已开启静态 CRT，生成的 exe 只依赖系统 DLL
-
-**构建主程序**
+在与安装包架构相同的 Windows 机器上运行以下 PowerShell 命令。需要 Rust stable 和 [llvm-mingw](https://github.com/mstorsjo/llvm-mingw)，并将 llvm-mingw 的 `bin` 加入 `PATH`。
 
 ```powershell
-cargo build --release -p dianmo --target x86_64-pc-windows-gnullvm
+$arch = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
+switch ($arch) {
+  'arm64' { $target = 'aarch64-pc-windows-gnullvm'; $prefix = 'Dianmo-ARM64-Setup' }
+  'x64'   { $target = 'x86_64-pc-windows-gnullvm';  $prefix = 'DianmoSetup' }
+  default { throw "不支持的架构 $arch" }
+}
+rustup target add $target
+cargo build --locked --release --target $target -p dianmo -p dianmo-setup
+cargo build --locked --release --target $target -p dianmo-rime --example probe
+$bin = "target\$target\release"
+$stage = "dist\$arch\Dianmo"
+powershell -ExecutionPolicy Bypass -File scripts\rime\fetch.ps1 -Arch $arch -RepoData data\rime
+powershell -ExecutionPolicy Bypass -File scripts\rime\stage.ps1 -Arch $arch -Out $stage `
+  -Probe "$bin\examples\probe.exe" -Verify
+Copy-Item "$bin\dianmo.exe" $stage -Force
+$version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages |
+  Where-Object name -eq 'dianmo' | Select-Object -ExpandProperty version
+& "$bin\dianmo-pack.exe" "$bin\dianmo-setup.exe" $stage "dist\$prefix-$version.exe" --version $version
 ```
 
-**准备 Rime 数据**（librime 1.17.0 官方 Windows 版 + 固定版本的 rime-ice）
-
-```powershell
-# 下载 librime 和 rime-ice 到 C:\dev\dianmo-data（带 SHA-256 校验，可重复执行）
-powershell -ExecutionPolicy Bypass -File scripts\rime\fetch.ps1
-# 构建预编译工具，然后把 rime.dll 和预编译好的词库放到 dist 目录（首次预编译约 20 秒）
-cargo build --release -p dianmo-rime --example probe --target x86_64-pc-windows-gnullvm
-powershell -ExecutionPolicy Bypass -File scripts\rime\stage.ps1 -Out dist\Dianmo `
-  -Probe target\x86_64-pc-windows-gnullvm\release\examples\probe.exe
-copy target\x86_64-pc-windows-gnullvm\release\dianmo.exe dist\Dianmo\
-```
-
-没有 Rime 数据时点墨也能运行，只是用内置的「字母原样上屏」引擎。
-
-**打安装包**
-
-```powershell
-cargo build --release -p dianmo-setup --target x86_64-pc-windows-gnullvm
-target\x86_64-pc-windows-gnullvm\release\dianmo-pack.exe `
-  target\x86_64-pc-windows-gnullvm\release\dianmo-setup.exe dist\Dianmo DianmoSetup-0.1.0.exe --version 0.1.0
-```
+两个安装包使用同一版雾凇拼音词库。x64 搭配官方 librime 1.17.0，ARM64 搭配 1.18.0。发布前可在两种架构上分别运行 `scripts/release/verify.ps1`，检查安装、中文候选和卸载。
 
 **在 Linux 上开发**：界面和输入逻辑是纯 Rust，可以直接测试；Windows 部分只做类型检查。
 

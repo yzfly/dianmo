@@ -2,3 +2,6 @@
 # Static CRT so the exe only depends on system DLLs (no libunwind.dll).
 [target.x86_64-pc-windows-gnullvm]
 rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-pc-windows-gnullvm]
+rustflags = ["-C", "target-feature=+crt-static"]
