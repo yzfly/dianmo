@@ -51,19 +51,33 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $client = Start-Process $env:WINGET_EXE -ArgumentList 'install --manifest ./packaging/winget/0.2.4 --silent --accept-source-agreements --accept-package-agreements --disable-interactivity' -NoNewWindow -PassThru
-          if (!$client.WaitForExit(45000)) {
-            Get-Process | Where-Object { $_.MainWindowTitle -or $_.Name -match 'dianmo|winget|smartscreen|consent|rundll32' } | Format-Table Id,ProcessName,SessionId,MainWindowTitle -AutoSize
-            Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'dianmo|winget|smartscreen|consent|rundll32' } | Format-List Name,ProcessId,ParentProcessId,CommandLine
-            Add-Type -AssemblyName UIAutomationClient
-            $root = [Windows.Automation.AutomationElement]::RootElement
-            $windows = $root.FindAll([Windows.Automation.TreeScope]::Children,[Windows.Automation.Condition]::TrueCondition)
-            foreach ($window in $windows) {
-              Write-Host "Window: $($window.Current.Name), $($window.Current.ClassName), pid $($window.Current.ProcessId)"
-              $window.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition) | Select-Object -First 20 | ForEach-Object { Write-Host "  $($_.Current.ControlType.ProgrammaticName) $($_.Current.Name)" }
+          if (!$client.WaitForExit(20000)) {
+            # Locally supplied manifests are untrusted by WinGet. A fresh VM can ask for launch consent.
+            $filename, $expected = if ($env:RUNNER_ARCH -eq 'ARM64') {
+              'Dianmo-ARM64-Setup-0.2.4.exe','37a1b695b359d31fb1f85511342b603bb48fd1cfc8a8872bd71bd86faf826c1d'
+            } else {
+              'DianmoSetup-0.2.4.exe','95e919da6b49ee772c06d91d7b56817a195ad860991969f461997cf4c37449dd'
             }
-            Write-Host "Basic Windows security-zone settings and setup log locations"
-            Get-ChildItem "$env:TEMP/DianmoSetup.log","$env:LOCALAPPDATA/Temp/DianmoSetup.log" -ErrorAction SilentlyContinue | Format-List FullName,LastWriteTime
-            throw 'WinGet is still waiting at installer launch'
+            $file = Join-Path ([IO.Path]::GetTempPath()) "WinGet/yzfly.Dianmo.0.2.4/$filename"
+            if ((Get-FileHash -LiteralPath $file).Hash -ne $expected) { throw 'Unexpected installer' }
+            Add-Type -AssemblyName UIAutomationClient
+            $tree = [Windows.Automation.TreeScope]::Descendants
+            function Find-ByName($parent, $name) {
+              $condition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $name)
+              $parent.FindFirst($tree, $condition)
+            }
+            $dialog = Find-ByName ([Windows.Automation.AutomationElement]::RootElement) 'Windows Defender SmartScreen'
+            if ($dialog) {
+              $more = Find-ByName $dialog 'More info'
+              if ($more) { $more.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
+              Start-Sleep -Seconds 1
+              $controls = $dialog.FindAll($tree,[Windows.Automation.Condition]::TrueCondition)
+              $names = @($controls | ForEach-Object { $_.Current.Name })
+              if (!($names -like "*$filename*")) { throw "Expected $filename in the launch confirmation. Saw: $names" }
+              (Find-ByName $dialog 'Run anyway').GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+              Write-Host "Confirmed the Windows launch prompt for the hash-verified test release $filename"
+            }
+            if (!$client.WaitForExit(60000)) { throw 'WinGet did not finish installing' }
           }
           if ($client.ExitCode) { throw "WinGet install returned $($client.ExitCode)" }
           $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Dianmo'
