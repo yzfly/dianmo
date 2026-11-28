@@ -50,7 +50,22 @@ jobs:
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          & $env:WINGET_EXE install --manifest ./packaging/winget/0.2.4 --silent --accept-source-agreements --accept-package-agreements --disable-interactivity
+          $client = Start-Process $env:WINGET_EXE -ArgumentList 'install --manifest ./packaging/winget/0.2.4 --silent --accept-source-agreements --accept-package-agreements --disable-interactivity' -NoNewWindow -PassThru
+          if (!$client.WaitForExit(45000)) {
+            Get-Process | Where-Object { $_.MainWindowTitle -or $_.Name -match 'dianmo|winget|smartscreen|consent|rundll32' } | Format-Table Id,ProcessName,SessionId,MainWindowTitle -AutoSize
+            Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'dianmo|winget|smartscreen|consent|rundll32' } | Format-List Name,ProcessId,ParentProcessId,CommandLine
+            Add-Type -AssemblyName UIAutomationClient
+            $root = [Windows.Automation.AutomationElement]::RootElement
+            $windows = $root.FindAll([Windows.Automation.TreeScope]::Children,[Windows.Automation.Condition]::TrueCondition)
+            foreach ($window in $windows) {
+              Write-Host "Window: $($window.Current.Name), $($window.Current.ClassName), pid $($window.Current.ProcessId)"
+              $window.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition) | Select-Object -First 20 | ForEach-Object { Write-Host "  $($_.Current.ControlType.ProgrammaticName) $($_.Current.Name)" }
+            }
+            Write-Host "Basic Windows security-zone settings and setup log locations"
+            Get-ChildItem "$env:TEMP/DianmoSetup.log","$env:LOCALAPPDATA/Temp/DianmoSetup.log" -ErrorAction SilentlyContinue | Format-List FullName,LastWriteTime
+            throw 'WinGet is still waiting at installer launch'
+          }
+          if ($client.ExitCode) { throw "WinGet install returned $($client.ExitCode)" }
           $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Dianmo'
           $app = Get-ItemProperty -LiteralPath $key
           if ($app.DisplayName -ne '点墨' -or $app.Publisher -ne '云中江树' -or $app.DisplayVersion -ne '0.2.4') { throw 'Unexpected Apps and Features registration' }
