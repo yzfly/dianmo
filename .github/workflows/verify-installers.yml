@@ -13,7 +13,35 @@ permissions:
   contents: read
 
 jobs:
+  stage:
+    runs-on: ubuntu-latest
+    # GitHub requires push access to read a draft release.
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.download.outputs.version }}
+    steps:
+      - id: download
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_TAG: ${{ inputs.tag }}
+        run: |
+          tag=${REQUESTED_TAG:-${GITHUB_REF_NAME#verify/}}
+          [[ $tag =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]
+          version=${BASH_REMATCH[1]}
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir staged \
+            --pattern "DianmoSetup-$version.exe" --pattern "Dianmo-ARM64-Setup-$version.exe" \
+            --pattern probe-x64.exe --pattern probe-arm64.exe
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installers
+          path: staged/
+          retention-days: 1
+          if-no-files-found: error
+
   install:
+    needs: stage
     strategy:
       fail-fast: false
       matrix:
@@ -30,23 +58,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Download staged release files
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-installers
+          path: staged
+      - name: Install, type Chinese, and uninstall
         shell: pwsh
         env:
-          GH_TOKEN: ${{ github.token }}
-          REQUESTED_TAG: ${{ inputs.tag }}
+          VERSION: ${{ needs.stage.outputs.version }}
           PREFIX: ${{ matrix.prefix }}
           ARCH: ${{ matrix.arch }}
         run: |
-          $tag = if ($env:REQUESTED_TAG) { $env:REQUESTED_TAG } else { $env:GITHUB_REF_NAME -replace '^verify/', '' }
-          if ($tag -notmatch '^v(\d+\.\d+\.\d+)$') { throw "Invalid release tag $tag" }
-          $version = $Matches[1]
-          $setup = "$env:PREFIX-$version.exe"
-          gh release download $tag --repo $env:GITHUB_REPOSITORY --pattern $setup --pattern "probe-$env:ARCH.exe" --dir $env:RUNNER_TEMP
-          if ($LASTEXITCODE) { throw "Release download failed" }
-          "SETUP=$env:RUNNER_TEMP\$setup" >> $env:GITHUB_ENV
-          "VERSION=$version" >> $env:GITHUB_ENV
-      - name: Install, type Chinese, and uninstall
-        shell: pwsh
-        run: |
-          ./scripts/release/verify.ps1 -Setup $env:SETUP -Version $env:VERSION -Arch ${{ matrix.arch }} -Probe "$env:RUNNER_TEMP/probe-${{ matrix.arch }}.exe"
+          ./scripts/release/verify.ps1 -Setup "staged/$env:PREFIX-$env:VERSION.exe" -Version $env:VERSION -Arch $env:ARCH -Probe "staged/probe-$env:ARCH.exe"
