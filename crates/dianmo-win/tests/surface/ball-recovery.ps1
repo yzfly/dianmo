@@ -1,5 +1,5 @@
 # Run against an isolated instance started with --hidden and the floating ball enabled.
-# Send events only to that process's windows. Explorer and the user's desktop stay running.
+# Run on an isolated Windows test desktop. Touch only the test ball and send shell events to its windows.
 param(
   [Parameter(Mandatory)][int]$AppProcessId,
   [switch]$ExpectLegacyFailures
@@ -11,6 +11,10 @@ if (-not ('BallEvents' -as [type])) {
 using System;
 using System.Runtime.InteropServices;
 public static class BallEvents {
+  [StructLayout(LayoutKind.Sequential)] public struct Point { public int x,y; }
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
+  [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+  public static IntPtr WindowAt(int x, int y) { return WindowFromPoint(new Point {x=x, y=y}); }
   [DllImport("shell32.dll")] public static extern int SHQueryUserNotificationState(out int state);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern uint RegisterWindowMessage(string name);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr hwnd, uint msg, IntPtr w, IntPtr l);
@@ -25,9 +29,24 @@ function Wait-For($Condition, $Failure) {
   } while ([DateTime]::UtcNow -lt $deadline)
   throw $Failure
 }
-function Send-Contact($Kind, $Id, $X, $Y) {
-  $point = (($Y -band 0xffff) -shl 16) -bor ($X -band 0xffff)
-  [void][BallEvents]::SendMessage($ball, $Kind, [IntPtr]$Id, [IntPtr]$point)
+function New-Contact([uint32]$Id, [int]$X, [int]$Y, [int]$Flags) {
+  $point = New-Object T+POINT
+  $point.x = $X
+  $point.y = $Y
+  $info = New-Object T+POINTER_INFO
+  $info.pointerType = 2
+  $info.pointerId = $Id
+  $info.pointerFlags = $Flags
+  $info.ptPixelLocation = $point
+  $contact = New-Object T+POINTER_TOUCH_INFO
+  $contact.pointerInfo = $info
+  $contact
+}
+function Send-Frame([T+POINTER_TOUCH_INFO[]]$Contacts) {
+  if (-not [T]::InjectTouchInput($Contacts.Length, $Contacts)) {
+    throw [ComponentModel.Win32Exception]::new([Runtime.InteropServices.Marshal]::GetLastWin32Error())
+  }
+  Start-Sleep -Milliseconds 35
 }
 function Ball-Rect {
   $rect = New-Object T+RECT
@@ -39,23 +58,6 @@ $tray = [T]::FindOf('DianmoTray', $AppProcessId)
 $ball = [T]::FindOf('DianmoBall', $AppProcessId)
 if ($keyboard -eq 0 -or $tray -eq 0 -or $ball -eq 0) { throw 'Cannot find the test instance windows' }
 Wait-For { [T]::IsWindowVisible($ball) -and -not [T]::IsWindowVisible($keyboard) } 'Start the test with the keyboard hidden and the ball visible'
-
-# A second contact ends while the first is dragging. Release near the centre; the ball must snap.
-$bounds = Ball-Rect
-$work = [T]::Work()
-$x = [int](($bounds.left + $bounds.right) / 2)
-$y = [int](($bounds.top + $bounds.bottom) / 2)
-$middle = [int](($work.left + $work.right) / 2)
-Send-Contact 0x0246 501 $x $y
-Send-Contact 0x0246 502 $x $y
-Send-Contact 0x0245 501 $middle $y
-Send-Contact 0x0247 502 $x $y
-Send-Contact 0x0247 501 $middle $y
-$end = Ball-Rect
-$distance = [Math]::Abs(($end.left + $end.right) / 2 - $middle)
-$snapped = $distance -gt ($work.right - $work.left) / 4
-Write-Output "Two-contact release snapped back to edge: $snapped"
-if ($snapped -eq $ExpectLegacyFailures.IsPresent) { throw "Unexpected two-contact result (expected legacy failures: $ExpectLegacyFailures)" }
 
 # Deliver the shell's fullscreen-enter callback, then the notification sent by a new Explorer.
 # The new shell never saw the old fullscreen app exit.
@@ -79,3 +81,54 @@ Wait-For { -not [T]::IsWindowVisible($ball) } 'The new shell fullscreen enter di
 [void][BallEvents]::SendMessage($tray, $fullscreenMessage, [IntPtr]2, [IntPtr]::Zero)
 Wait-For { [T]::IsWindowVisible($ball) } 'The new shell fullscreen exit did not restore the ball'
 Write-Output 'Fullscreen enter/exit after taskbar recreation hid/restored the ball.'
+
+
+# Start each new contact on our own window. Moves and releases stay with the captured contact.
+$oldDpi = [BallEvents]::SetThreadDpiAwarenessContext([IntPtr](-4))
+try {
+  $bounds = Ball-Rect
+  $work = [T]::Work()
+  $x = [int](($bounds.left + $bounds.right) / 2)
+  $y = [int](($bounds.top + $bounds.bottom) / 2)
+  $middle = [int](($work.left + $work.right) / 2)
+  if ([BallEvents]::WindowAt($x, $y) -ne $ball) { throw "Test ball is occluded at ($x,$y)" }
+  $down = 0x10006
+  $move = 0x20006
+  $up = 0x40000
+  $active = @()
+  try {
+    Send-Frame @((New-Contact 1 $x $y $down))
+    $active = @((New-Contact 1 $x $y $up))
+    Send-Frame @((New-Contact 1 $middle $y $move))
+    $active = @((New-Contact 1 $middle $y $up))
+    $atMiddle = {
+      $r = Ball-Rect
+      [Math]::Abs(($r.left + $r.right) / 2 - $middle) -lt 4
+    }
+    Wait-For $atMiddle "First contact did not drag the ball from $x to $middle. Current bounds: $(Fmt (Ball-Rect))"
+    Write-Output "First contact dragged ball from x=$x to x=$middle. Bounds: $(Fmt (Ball-Rect))"
+    $secondX = $middle + 6
+    if ([BallEvents]::WindowAt($secondX, $y) -ne $ball) { throw 'The second contact would miss the test ball' }
+    Send-Frame @((New-Contact 1 $middle $y $move), (New-Contact 2 $secondX $y $down))
+    $active = @((New-Contact 1 $middle $y $up), (New-Contact 2 $secondX $y $up))
+    Send-Frame @((New-Contact 1 $middle $y $move), (New-Contact 2 $secondX $y $up))
+    $active = @((New-Contact 1 $middle $y $up))
+    if (-not (& $atMiddle)) { throw 'Ball left the centre before its dragging contact ended' }
+    Send-Frame $active
+    $active = @()
+  } finally {
+    if ($active.Count) { Send-Frame $active }
+  }
+  if ($ExpectLegacyFailures) {
+    Start-Sleep -Milliseconds 200
+    if (-not (& $atMiddle)) { throw "Expected old ball to stay stranded at the centre. Bounds: $(Fmt (Ball-Rect))" }
+  } else {
+    Wait-For {
+      $end = Ball-Rect
+      [Math]::Abs(($end.left + $end.right) / 2 - $middle) -gt ($work.right - $work.left) / 4
+    } 'Ball did not snap to an edge after the dragging contact ended'
+  }
+  Write-Output "After the dragging contact ended: bounds=$(Fmt (Ball-Rect)); legacy=$ExpectLegacyFailures"
+} finally {
+  if ($oldDpi -ne [IntPtr]::Zero) { [void][BallEvents]::SetThreadDpiAwarenessContext($oldDpi) }
+}
