@@ -48,7 +48,10 @@ try {
   foreach ($path in $Setup, $exe) {
     if ((Get-Item $path).VersionInfo.ProductVersion -ne $Version) { throw "Missing version resource in $path" }
   }
-  $app = Start-Process $exe -ArgumentList "--hidden --no-elevate --instance $instance" -PassThru
+  $start = [Diagnostics.ProcessStartInfo]::new($exe, "--hidden --no-elevate --instance $instance")
+  $start.UseShellExecute = $false
+  $start.Environment['DIANMO_NO'] = 'focus,onboarding'
+  $app = [Diagnostics.Process]::Start($start)
   $log = Join-Path $env:APPDATA "Dianmo-$instance\dianmo.log"
   $ready = $false
   for ($i = 0; $i -lt 30 -and -not $app.HasExited; $i++) {
@@ -67,7 +70,11 @@ try {
     if (-not $newStamp -or $newStamp -eq $oldStamp) { Get-Content $log -Tail 40; throw 'Fuzzy dictionary cache was not rebuilt after upgrade' }
     Write-Host "Rebuilt the existing user's x64 fuzzy dictionary for $Arch"
   }
+  if (-not $PreviousInstall) {
+    & "$PSScriptRoot/../../crates/dianmo-win/tests/surface/ball-recovery.ps1" -AppProcessId $app.Id
+  }
   Run-Checked $exe "--quit --instance $instance"
+  if (-not $PreviousInstall) { & "$PSScriptRoot/verify-t9.ps1" -Exe $exe -Instance $instance }
   [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
   function Test-ChineseInput([string[]]$userArgs) {
     $result = & $Probe run --shared "$root\data\rime" --dll "$root\rime.dll" @userArgs --bench 1

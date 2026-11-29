@@ -55,6 +55,8 @@
 | 45 | 2026-10-31 | 增加可选的「单击 / 双击输入框唤起键盘」，参考社区 issue #1 的修改。默认保持单击，双击模式减少误触，键盘已显示时单击切换输入框仍正常 | ✅ v0.2.3 已发布（GitHub Release；未替换 Surface 上的现用安装，等它自己检查更新）：设置「常规 › 点几下弹出」，判定在 `dianmo-ui/src/autoshow.rs`；T9 单测与 Windows 交叉构建通过，Surface 注入触摸验收 19/19 通过；真实手指、笔、控制台里的双击未验证。见 docs/status/dianmo.md 同名一节 |
 | 46 | 2026-11-27 | [社区 issue #2](https://github.com/yzfly/dianmo/issues/2) 请求 Windows ARM64 版，同时支持 x64 | v0.2.4 提供两个架构的原生安装包，下载说明见 README |
 | 47 | 2026-11-28 | [社区 issue #4](https://github.com/yzfly/dianmo/issues/4) 希望右手能方便地输入九宫格拼音 | 设置「键盘 › 九宫格输入布局」可选左侧或右侧，宽屏默认九宫格在右、数字区在左，记住选择 |
+| 48 | 2026-11-28 | [社区 issue #6](https://github.com/yzfly/dianmo/issues/6) 报告悬浮球偶尔消失 | 修复全屏期间任务栏重建后悬浮球持续隐藏，以及多指拖动中断导致无法吸边 |
+| 49 | 2026-11-28 | [社区 issue #7](https://github.com/yzfly/dianmo/issues/7) 希望九宫格 2–9 长按时也能选择数字和字母 | 原地松手输入数字，滑到对应小写字母松手输入字母；短按继续组拼音 |
 
 ## 待清理 / 收尾
 
