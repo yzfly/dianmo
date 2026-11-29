@@ -2,6 +2,10 @@
 
 点墨 Dianmo 的版本变化都记在这里。版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.2.5] - 2026-11-28
+
+- 宽屏九宫格默认将拼音键放在右侧、数字区放在左侧，方便右手输入。习惯原布局的用户可在「设置 → 键盘 → 九宫格输入布局」选择「左侧」。切换立即生效，重启后会保留选择。感谢社区在 [issue #4](https://github.com/yzfly/dianmo/issues/4) 提出建议。
+
 ## [0.2.4] - 2026-11-27
 
 - 新增 Windows ARM64 原生安装包，包含 ARM64 主程序和 Rime 中文输入引擎。感谢 GitZhaoo 在 [issue #2](https://github.com/yzfly/dianmo/issues/2) 提出需求。
@@ -147,6 +151,7 @@
 - 管理员窗口里无法使用微信输入法、豆包输入法的语音（Windows 权限隔离）。
 - 设置里的按键音、模糊音、候选字号、全角标点、空格上屏首选、用户词库导入导出还没有接通，会在后续版本提供。
 
+[0.2.5]: https://github.com/yzfly/dianmo/releases/tag/v0.2.5
 [0.2.4]: https://github.com/yzfly/dianmo/releases/tag/v0.2.4
 [0.2.3]: https://github.com/yzfly/dianmo/releases/tag/v0.2.3
 [0.2.2]: https://github.com/yzfly/dianmo/releases/tag/v0.2.2
