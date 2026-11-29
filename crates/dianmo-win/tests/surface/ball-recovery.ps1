@@ -108,12 +108,13 @@ $taskbarCreated = [BallEvents]::RegisterWindowMessage('TaskbarCreated')
 if (-not $taskbarCreated) { throw 'Cannot register TaskbarCreated' }
 $shellState = 0
 $hr = [BallEvents]::SHQueryUserNotificationState([ref]$shellState)
-if ($hr -ne 0 -or $shellState -in 2, 3) { throw "Requires a desktop without an active fullscreen app (HRESULT=$hr state=$shellState)" }
+if ($hr -ne 0) { throw "Cannot query shell notification state (HRESULT=$hr)" }
+$expectVisible = -not $ExpectLegacyFailures -and $shellState -notin 2, 3
 [void][BallEvents]::SendMessage($keyboard, $taskbarCreated, [IntPtr]::Zero, [IntPtr]::Zero)
 # The host posts its layout message. Wait for it before observing a negative legacy result.
-if ($ExpectLegacyFailures) { Start-Sleep -Milliseconds 500 }
-Wait-For { [T]::IsWindowVisible($ball) -ne $ExpectLegacyFailures.IsPresent } 'Unexpected ball visibility after TaskbarCreated'
-Write-Output "Taskbar recreated on ordinary desktop: ball visible=$([T]::IsWindowVisible($ball))"
+if (-not $expectVisible) { Start-Sleep -Milliseconds 500 }
+Wait-For { [T]::IsWindowVisible($ball) -eq $expectVisible } 'Unexpected ball visibility after TaskbarCreated'
+Write-Output "Taskbar recreated with shell state $shellState, ball visible=$([T]::IsWindowVisible($ball))"
 
 # A new shell's regular enter/exit notifications must still control the ball.
 [void][BallEvents]::SendMessage($tray, $fullscreenMessage, [IntPtr]2, [IntPtr]1)
