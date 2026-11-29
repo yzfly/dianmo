@@ -48,7 +48,10 @@ try {
   foreach ($path in $Setup, $exe) {
     if ((Get-Item $path).VersionInfo.ProductVersion -ne $Version) { throw "Missing version resource in $path" }
   }
-  $app = Start-Process $exe -ArgumentList "--hidden --no-elevate --instance $instance" -PassThru
+  $start = [Diagnostics.ProcessStartInfo]::new($exe, "--hidden --no-elevate --instance $instance")
+  $start.UseShellExecute = $false
+  $start.Environment['DIANMO_NO'] = 'focus,onboarding'
+  $app = [Diagnostics.Process]::Start($start)
   $log = Join-Path $env:APPDATA "Dianmo-$instance\dianmo.log"
   $ready = $false
   for ($i = 0; $i -lt 30 -and -not $app.HasExited; $i++) {

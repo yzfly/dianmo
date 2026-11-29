@@ -10,11 +10,25 @@ if (-not ('BallEvents' -as [type])) {
   Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
+using System.Text;
 public static class BallEvents {
   [StructLayout(LayoutKind.Sequential)] public struct Point { public int x,y; }
   [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
   [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
   public static IntPtr WindowAt(int x, int y) { return WindowFromPoint(new Point {x=x, y=y}); }
+  [StructLayout(LayoutKind.Sequential)] struct Rect { public int left,top,right,bottom; }
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out Rect bounds);
+  [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, StringBuilder name, int size);
+  public static string Describe(IntPtr hwnd) {
+    if (hwnd == IntPtr.Zero) return "HWND=0";
+    var name = new StringBuilder(256);
+    uint pid; Rect r;
+    GetWindowThreadProcessId(hwnd, out pid);
+    GetClassName(hwnd, name, name.Capacity);
+    GetWindowRect(hwnd, out r);
+    return String.Format("HWND={0} PID={1} class={2} bounds=({3},{4})-({5},{6})", hwnd, pid, name, r.left, r.top, r.right, r.bottom);
+  }
   [DllImport("shell32.dll")] public static extern int SHQueryUserNotificationState(out int state);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern uint RegisterWindowMessage(string name);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr hwnd, uint msg, IntPtr w, IntPtr l);
@@ -53,6 +67,32 @@ function Ball-Rect {
   if (-not [T]::GetWindowRect($ball, [ref]$rect)) { throw 'Cannot read ball bounds' }
   $rect
 }
+# Read fresh bounds on each pass: the idle ball changes size and moves toward the edge.
+function Find-BallPoint([int]$ExcludeX = [int]::MinValue) {
+  $deadline = [DateTime]::UtcNow.AddSeconds(8)
+  $previous = ''
+  do {
+    $r = Ball-Rect
+    $dpi = [T]::GetDpiForWindow($ball)
+    $geometry = "$(Fmt $r) @$dpi"
+    $cx = [int](($r.left + $r.right) / 2)
+    $cy = [int](($r.top + $r.bottom) / 2)
+    $step = [Math]::Max(2, [int](($r.right - $r.left) * 0.15))
+    if ($geometry -eq $previous -and [T]::IsWindowVisible($ball)) {
+      foreach ($offset in @(@(0,0), @(1,0), @(-1,0), @(0,1), @(0,-1))) {
+        $px = $cx + $step * $offset[0]
+        $py = $cy + $step * $offset[1]
+        if ($px -ne $ExcludeX -and [BallEvents]::WindowAt($px,$py) -eq $ball) {
+          return [pscustomobject]@{ X = $px; Y = $py; CenterX = $cx }
+        }
+      }
+    }
+    $previous = $geometry
+    Start-Sleep -Milliseconds 70
+  } while ([DateTime]::UtcNow -lt $deadline)
+  $hit = [BallEvents]::WindowAt($cx,$cy)
+  throw "No hit inside test ball ($([BallEvents]::Describe($ball)) DPI=$dpi). At ($cx,$cy): $([BallEvents]::Describe($hit))"
+}
 $keyboard = [T]::FindOf('DianmoKeyboard', $AppProcessId)
 $tray = [T]::FindOf('DianmoTray', $AppProcessId)
 $ball = [T]::FindOf('DianmoBall', $AppProcessId)
@@ -82,37 +122,39 @@ Wait-For { -not [T]::IsWindowVisible($ball) } 'The new shell fullscreen enter di
 Wait-For { [T]::IsWindowVisible($ball) } 'The new shell fullscreen exit did not restore the ball'
 Write-Output 'Fullscreen enter/exit after taskbar recreation hid/restored the ball.'
 
-
 # Start each new contact on our own window. Moves and releases stay with the captured contact.
 $oldDpi = [BallEvents]::SetThreadDpiAwarenessContext([IntPtr](-4))
 try {
-  $bounds = Ball-Rect
+  $start = Find-BallPoint
+  $x = $start.X
+  $y = $start.Y
   $work = [T]::Work()
-  $x = [int](($bounds.left + $bounds.right) / 2)
-  $y = [int](($bounds.top + $bounds.bottom) / 2)
   $middle = [int](($work.left + $work.right) / 2)
-  if ([BallEvents]::WindowAt($x, $y) -ne $ball) { throw "Test ball is occluded at ($x,$y)" }
+  $dragX = $middle + $x - $start.CenterX
   $down = 0x10006
   $move = 0x20006
   $up = 0x40000
   $active = @()
   try {
+    if ([BallEvents]::WindowAt($x,$y) -ne $ball) { throw 'Test ball moved before the first contact' }
     Send-Frame @((New-Contact 1 $x $y $down))
     $active = @((New-Contact 1 $x $y $up))
-    Send-Frame @((New-Contact 1 $middle $y $move))
-    $active = @((New-Contact 1 $middle $y $up))
+    Send-Frame @((New-Contact 1 $dragX $y $move))
+    $active = @((New-Contact 1 $dragX $y $up))
     $atMiddle = {
       $r = Ball-Rect
       [Math]::Abs(($r.left + $r.right) / 2 - $middle) -lt 4
     }
     Wait-For $atMiddle "First contact did not drag the ball from $x to $middle. Current bounds: $(Fmt (Ball-Rect))"
     Write-Output "First contact dragged ball from x=$x to x=$middle. Bounds: $(Fmt (Ball-Rect))"
-    $secondX = $middle + 6
-    if ([BallEvents]::WindowAt($secondX, $y) -ne $ball) { throw 'The second contact would miss the test ball' }
-    Send-Frame @((New-Contact 1 $middle $y $move), (New-Contact 2 $secondX $y $down))
-    $active = @((New-Contact 1 $middle $y $up), (New-Contact 2 $secondX $y $up))
-    Send-Frame @((New-Contact 1 $middle $y $move), (New-Contact 2 $secondX $y $up))
-    $active = @((New-Contact 1 $middle $y $up))
+    $second = Find-BallPoint -ExcludeX $dragX
+    $secondX = $second.X
+    $secondY = $second.Y
+    if ([BallEvents]::WindowAt($secondX,$secondY) -ne $ball) { throw 'Test ball moved before the second contact' }
+    Send-Frame @((New-Contact 1 $dragX $y $move), (New-Contact 2 $secondX $secondY $down))
+    $active = @((New-Contact 1 $dragX $y $up), (New-Contact 2 $secondX $secondY $up))
+    Send-Frame @((New-Contact 1 $dragX $y $move), (New-Contact 2 $secondX $secondY $up))
+    $active = @((New-Contact 1 $dragX $y $up))
     if (-not (& $atMiddle)) { throw 'Ball left the centre before its dragging contact ended' }
     Send-Frame $active
     $active = @()

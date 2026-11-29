@@ -22,7 +22,7 @@ public static class T9Window {
     [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref GuiInfo gui);
     [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr hwnd, ref Point p);
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
-    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr hwnd, uint msg, IntPtr wp, IntPtr lp);
+    [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     public static bool Focused(IntPtr edit) {
         var gui = new GuiInfo { Size = (uint)Marshal.SizeOf(typeof(GuiInfo)) };
         return GetGUIThreadInfo(0, ref gui) && gui.Focus == edit;
@@ -33,14 +33,13 @@ public static class T9Window {
             throw new Exception("The test edit control is not visible at its click point");
         return new int[] { point.X, point.Y };
     }
-    public static void Pointer(IntPtr keyboard, uint msg, double x, double y) {
+    public static int[] KeyPoint(IntPtr keyboard, double x, double y) {
         double scale = GetDpiForWindow(keyboard) / 96.0;
         var point = new Point { X=(int)Math.Round(x * scale), Y=(int)Math.Round(y * scale) };
         if (!ClientToScreen(keyboard, ref point)) throw new Exception("Invalid keyboard HWND");
-        int xy = (point.Y << 16) | (point.X & 0xffff);
-        int pointer = 501 | (msg == 0x247 ? 0 : 4 << 16);
-        // The installed keyboard returns LRESULT(0) after handling WM_POINTER.
-        SendMessage(keyboard, msg, (IntPtr)pointer, (IntPtr)xy);
+        IntPtr target = WindowFromPoint(point);
+        if (target != keyboard) throw new Exception("Touch target at " + point.X + "," + point.Y + " is HWND " + target + ", expected keyboard HWND " + keyboard);
+        return new int[] { point.X, point.Y };
     }
 }
 '@
@@ -51,6 +50,7 @@ $log = Join-Path $profileDir 'dianmo.log'
 $previous = if (Test-Path $settings) { [IO.File]::ReadAllBytes($settings) }
 $engineStarts = @(Select-String $log -Pattern 'librime [0-9.]+ started in').Count
 $app = $editorProcess = $null
+$oldDpi = [T9Window]::SetThreadDpiAwarenessContext([IntPtr](-4))
 try {
   Set-Content $settings -Encoding ascii -Value @('schema=t9', 'onboarded=true', 'auto_show=false', 'appbar=false', 'auto_update=false')
   $start = [Diagnostics.ProcessStartInfo]::new($Exe, "--no-elevate --instance $Instance")
@@ -116,14 +116,48 @@ $form.Add_Shown({ $form.Activate(); [void]$edit.Focus() })
   function Assert-EditorFocus {
     if (-not [T9Window]::Focused($edit)) { throw "Test textbox HWND $edit did not retain foreground focus (foreground $([T]::GetForegroundWindow()), expected $form)" }
   }
+  function Send-TouchFrame($point, [int]$flags) {
+    $pixel = New-Object T+POINT
+    $pixel.x = $point[0]
+    $pixel.y = $point[1]
+    $info = New-Object T+POINTER_INFO
+    $info.pointerType = 2 # PT_TOUCH
+    $info.pointerId = 1
+    $info.pointerFlags = $flags
+    $info.ptPixelLocation = $pixel
+    $contact = New-Object T+POINTER_TOUCH_INFO
+    $contact.pointerInfo = $info
+    if (-not [T]::InjectTouchInput(1, [T+POINTER_TOUCH_INFO[]]@($contact))) {
+      $errorCode = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
+      throw "InjectTouchInput failed at $($point -join ',') (flags $flags, Win32 $errorCode)"
+    }
+  }
   function Send-KeyGesture([int]$digit, [int]$holdMs = 0, [double]$slide = 0) {
     Assert-EditorFocus
     $x, $y = $keys["t9_$digit"]
-    [T9Window]::Pointer($keyboard, 0x246, $x, $y)
-    if ($holdMs) { Start-Sleep -Milliseconds $holdMs }
-    if ($slide) { [T9Window]::Pointer($keyboard, 0x245, ($x + $slide), $y) }
-    Assert-EditorFocus
-    [T9Window]::Pointer($keyboard, 0x247, ($x + $slide), $y)
+    $startPoint = [T9Window]::KeyPoint($keyboard, $x, $y)
+    $endPoint = [T9Window]::KeyPoint($keyboard, $x + $slide, $y)
+    Send-TouchFrame $startPoint 0x10006 # DOWN | INRANGE | INCONTACT
+    $point = $startPoint
+    try {
+      $held = [Diagnostics.Stopwatch]::StartNew()
+      do {
+        Start-Sleep -Milliseconds 30
+        Send-TouchFrame $startPoint 0x20006 # UPDATE | INRANGE | INCONTACT
+      } while ($held.ElapsedMilliseconds -lt $holdMs)
+      if ($slide) {
+        Start-Sleep -Milliseconds 20
+        Send-TouchFrame $endPoint 0x20006
+        $point = $endPoint
+      }
+      Assert-EditorFocus
+      Start-Sleep -Milliseconds 20
+      Send-TouchFrame $point 0x40000 # UP at the last UPDATE position
+    } catch {
+      try { Send-TouchFrame $point 0x48000 } catch {} # UP | CANCELED
+      throw
+    }
+    Start-Sleep -Milliseconds 50
   }
   function Assert-Typed($expected) {
     $deadline = [DateTime]::UtcNow.AddSeconds(3)
@@ -153,6 +187,7 @@ $form.Add_Shown({ $form.Activate(); [void]$edit.Focus() })
       if ($quit.ExitCode -or -not $app.WaitForExit(5000)) { throw 'Test keyboard did not quit' }
     }
   } finally {
+    if ($oldDpi -ne [IntPtr]::Zero) { [void][T9Window]::SetThreadDpiAwarenessContext($oldDpi) }
     if ($null -ne $previous) { [IO.File]::WriteAllBytes($settings, $previous) }
     else { Remove-Item $settings -ErrorAction SilentlyContinue }
     Remove-Item $keymap -ErrorAction SilentlyContinue
