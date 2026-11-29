@@ -1328,8 +1328,11 @@ fn t9_main_keys(x_main: f32, main: f32, y0: f32, h: f32) -> Vec<Key> {
                 k
             } else {
                 let digit = char::from(b'0' + n as u8);
-                let mut k = Key::new(KeyAction::Char(digit), T9_LETTERS[n - 2], Tone::Char).scaled(0.84);
+                let letters = T9_LETTERS[n - 2];
+                let mut k = Key::new(KeyAction::Char(digit), letters, Tone::Char).scaled(0.84);
                 k.top = Some(digit.to_string());
+                k.alternates.push(digit.to_string());
+                k.alternates.extend(letters.chars().map(|c| c.to_ascii_lowercase().to_string()));
                 k
             };
             k.cell = Rect::new(x_main + col as f32 * main, y0 + row as f32 * h, main, h);

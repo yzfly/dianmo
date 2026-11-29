@@ -501,6 +501,33 @@ fn t9_digits_and_column() {
 }
 
 #[test]
+fn t9_long_press_types_the_digit_or_the_visible_letter() {
+    let groups = ["2abc", "3def", "4ghi", "5jkl", "6mno", "7pqrs", "8tuv", "9wxyz"];
+    for (width, side) in [(360.0, Side::Right), (WIDE, Side::Left), (WIDE, Side::Right)] {
+        let mut h = H::sized(width, st(true, Schema::T9, "64", &["你"]));
+        h.v.set_t9_side(side);
+        for group in groups {
+            let digit = &group[..1];
+            let key = format!("t9_{digit}");
+            assert_eq!(h.tap(&key), chars(digit));
+            let p = h.at(&key);
+            h.down(1, p);
+            assert!(h.wait(LONG_PRESS_MS).is_empty());
+            assert_eq!(h.up(1, p), vec![text(digit)]);
+            for letter in group[1..].chars() {
+                h.down(1, p);
+                h.wait(LONG_PRESS_MS);
+                let canvas = h.paint();
+                let expected = letter.to_string();
+                let (_, cell) = canvas.texts.iter().rev().find(|(s, _)| s == &expected).expect("letter in popup");
+                let target = (cell.x + cell.w / 2.0, cell.y + cell.h / 2.0);
+                assert_eq!(h.up(1, target), vec![text(&expected)], "{key} at width {width}");
+            }
+        }
+    }
+}
+
+#[test]
 fn layout_menu_switches_schema_and_language() {
     let mut h = H::new();
     h.tap("layout");

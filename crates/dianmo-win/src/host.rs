@@ -26,7 +26,7 @@ use windows::Win32::UI::HiDpi::{
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetCapture, ReleaseCapture, SetCapture};
 use windows::Win32::UI::Input::Pointer::{EnableMouseInPointer, GetPointerType};
-use windows::Win32::UI::Shell::NIN_SELECT;
+use windows::Win32::UI::Shell::{NIN_SELECT, QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetClientRect, GetMessageW,
     GetWindowLongPtrW, HWND_BOTTOM, HWND_TOPMOST, KillTimer, MA_NOACTIVATE, MSG, PA_NOACTIVATE, POINTER_INPUT_TYPE, PT_MOUSE,
@@ -1431,7 +1431,16 @@ extern "system" fn keyboard_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                 LRESULT(0)
             }
             _ if msg != 0 && msg == TASKBAR_CREATED.load(Ordering::Relaxed) => {
-                // Explorer restarted: tray icon and AppBar registration are gone.
+                // The old shell's fullscreen notification may never get a matching exit.
+                // Ask the new shell before restoring the ball over a still-fullscreen app.
+                if with(|h| h.fullscreen) == Some(true)
+                    && SHQueryUserNotificationState().is_ok_and(|state| !matches!(state, QUNS_BUSY | QUNS_RUNNING_D3D_FULL_SCREEN))
+                {
+                    with(|h| {
+                        h.fullscreen = false;
+                        h.demoted = false;
+                    });
+                }
                 with(|h| {
                     if let Some(t) = &h.tray {
                         t.add();

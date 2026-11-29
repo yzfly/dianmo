@@ -67,7 +67,11 @@ try {
     if (-not $newStamp -or $newStamp -eq $oldStamp) { Get-Content $log -Tail 40; throw 'Fuzzy dictionary cache was not rebuilt after upgrade' }
     Write-Host "Rebuilt the existing user's x64 fuzzy dictionary for $Arch"
   }
+  if (-not $PreviousInstall) {
+    & "$PSScriptRoot/../../crates/dianmo-win/tests/surface/ball-recovery.ps1" -AppProcessId $app.Id
+  }
   Run-Checked $exe "--quit --instance $instance"
+  if (-not $PreviousInstall) { & "$PSScriptRoot/verify-t9.ps1" -Exe $exe -Instance $instance }
   [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
   function Test-ChineseInput([string[]]$userArgs) {
     $result = & $Probe run --shared "$root\data\rime" --dll "$root\rime.dll" @userArgs --bench 1

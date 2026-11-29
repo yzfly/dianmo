@@ -1352,8 +1352,14 @@ impl KeyboardView {
             (Mode::Cursor { .. }, _) => self.cursor_steps(&mut t, r),
             (Mode::Long { alts, sel, first, anchor_x, popup, cell_w }, _) => {
                 let n = alts.len() as i32;
-                let shift = ((e.x - anchor_x) / cell_w + 0.5).floor() as i32;
-                let new = (*first as i32 + shift).clamp(0, n - 1) as usize;
+                // Near an edge the popup is shifted to fit. Follow its visible cells when
+                // the finger enters it; below it, keep sliding relative to the held key.
+                let index = if popup.contains(e.x, e.y) {
+                    ((e.x - popup.x) / cell_w).floor() as i32
+                } else {
+                    *first as i32 + ((e.x - anchor_x) / cell_w + 0.5).floor() as i32
+                };
+                let new = index.clamp(0, n - 1) as usize;
                 if new != *sel {
                     let (first, anchor_x, popup, cell_w) = (*first, *anchor_x, *popup, *cell_w);
                     t.mode = Mode::Long { alts: alts.clone(), sel: new, first, anchor_x, popup, cell_w };
@@ -1402,6 +1408,10 @@ impl KeyboardView {
 
     fn on_up(&mut self, e: PointerEvent, r: &mut Response) {
         let Some(i) = self.touches.iter().position(|t| t.id == e.id) else { return };
+        let last = &self.touches[i];
+        if matches!(last.mode, Mode::Long { .. }) && (last.x, last.y) != (e.x, e.y) {
+            self.on_move(e, r);
+        }
         let t = self.touches.remove(i);
         r.repaint = true;
         if let Target::Key(Key { action: KeyAction::Raw(code), .. }) = &t.target {

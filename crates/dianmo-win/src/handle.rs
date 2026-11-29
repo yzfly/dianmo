@@ -505,7 +505,7 @@ impl Ball {
                 }
             }
             WM_POINTERUP | WM_POINTERCAPTURECHANGED => {
-                let Some(mut d) = self.drag.take().filter(|d| d.id == id) else { return };
+                let Some(mut d) = self.drag.take_if(|d| d.id == id) else { return };
                 if msg == WM_POINTERUP {
                     d.last = pt; // (CAPTURECHANGED carries no position)
                 }
