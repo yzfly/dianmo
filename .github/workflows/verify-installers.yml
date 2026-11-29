@@ -45,7 +45,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: windows-11-arm
+          - runner: windows-11-vs2026-arm
             arch: arm64
             prefix: Dianmo-ARM64-Setup
           - runner: windows-2022
