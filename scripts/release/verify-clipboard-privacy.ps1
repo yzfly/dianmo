@@ -47,7 +47,13 @@ try {
         $field.Add_KeyDown({
             param($sender, $eventArgs)
             if ($eventArgs.Control -and $eventArgs.KeyCode -eq 'C') {
-                [Windows.Forms.Clipboard]::SetText($sender.Text)
+                # Use the plain control's native WM_COPY without moving focus out of the source field.
+                $copy = $sender.FindForm().Controls['normal']
+                $saved = $copy.Text
+                $copy.Text = $sender.Text
+                $copy.SelectAll()
+                $copy.Copy()
+                $copy.Text = $saved
                 $sender.Tag = $true
                 $eventArgs.SuppressKeyPress = $true
             }
