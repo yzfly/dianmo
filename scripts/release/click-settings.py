@@ -199,7 +199,7 @@ def setup():
         sw=open_settings(); wait(lambda:elements().get("page"),"settings hit map")
     begin = len(log())
     globals()[page]()
-    assert dm.poll() is None and "panick" not in log()[begin:].lower()
+    assert (page=="upgrade" or dm.poll() is None) and "panick" not in log()[begin:].lower()
 def general():
     nav("键盘");nav("常规")
     for label,value in [("语音球","voice"),("电脑键盘","pc"),("键盘","keyboard")]:
@@ -382,6 +382,51 @@ def updates():
     wait(lambda:"重试" in elements(),"download refused in fake-version mode")
     action("重试","CheckUpdate")
     wait(lambda:"立即更新" in elements(),"manual retry resolves available update",35)
+def upgrade():
+    assert "start 0.2.6 " in log()
+    nav("关于")
+    action("检查更新","CheckUpdate")
+    wait(lambda:"立即更新" in elements(),"real published update",35)
+    action("立即更新","InstallUpdate")
+    wait(lambda:dm.poll() is not None,"old instance gracefully closed",80)
+    version=wait(lambda:next((l.split("start ",1)[1].split()[0] for l in log().splitlines() if "start 0.2." in l and "start 0.2.6 " not in l),None),"updated app restarted",60)
+    assert version!="0.2.6"
+    record("真实自动更新","0.2.6 -> "+version+"; original process closed and updated executable restarted")
+    subprocess.run([exe,"--quit","--instance",instance],check=True,timeout=12)
+def appearance():
+    def color():
+        dc=api("GetDC",w.HDC,w.HWND)(sw)
+        gdi=c.WinDLL("gdi32")
+        px=gdi.GetPixel;px.argtypes=[w.HDC,c.c_int,c.c_int];px.restype=w.DWORD
+        sample=px(dc,12,13)
+        api("ReleaseDC",c.c_int,w.HWND,w.HDC)(sw,dc)
+        return sample
+    cfg("theme/浅色","SetTheme(Light)","theme","light")
+    time.sleep(.25);light=color()
+    cfg("theme/深色","SetTheme(Dark)","theme","dark")
+    time.sleep(.25);dark=color(); assert dark!=light and dark!=0xffffffff and light!=0xffffffff,(light,dark)
+    record("主题实际像素",f"{light:06x} -> {dark:06x}")
+    nav("键盘")
+    cfg("ball","SetBall(false)","show_ball","false")
+    wait(lambda:not window("DianmoBall"),"ball hides")
+    cfg("ball","SetBall(true)","show_ball","true")
+    ball=wait(lambda:window("DianmoBall"),"ball created")
+    locations=[]
+    for label,side in [("靠左","left"),("靠右","right")]:
+        cfg("ball_side/"+label,"SetBallSide(","ball_edge",side)
+        r=w.RECT();api("GetWindowRect",w.BOOL,w.HWND,P(w.RECT))(ball,c.byref(r));locations.append(r.left)
+    assert locations[1]>locations[0]+200, locations
+    record("悬浮球实际位置",locations)
+    hidden=api("FindWindowW",w.HWND,w.LPCWSTR,w.LPCWSTR)("DianmoKeyboard",None)
+    def height():
+        post(hidden,0x8001,1,0);wait(lambda:is_visible(hidden),"keyboard visible")
+        res=size(hidden)[1];post(hidden,0x8001,2,0);wait(lambda:not is_visible(hidden),"keyboard hidden")
+        return res
+    action("height","SetKeyboardHeight(",offset=-60)
+    one=height()
+    action("height","SetKeyboardHeight(",offset=60)
+    two=height();assert two>one,(one,two)
+    record("键盘实际高度",f"{one:g} -> {two:g} DIP")
 if __name__=="__main__":
     if os.environ.get("RUNNER_ENVIRONMENT")!="github-hosted": raise RuntimeError("Disposable runner required")
     try:
