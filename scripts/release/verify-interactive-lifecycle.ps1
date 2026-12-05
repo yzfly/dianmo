@@ -6,6 +6,10 @@ using System;
 using System.Runtime.InteropServices;
 public static class Dialog {
  [StructLayout(LayoutKind.Sequential)] public struct Point { public int x, y; }
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent,IntPtr after,string cls,string text);
+ [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out int pid);
+ [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+ public static IntPtr ForButton(int process,int id) { IntPtr h=IntPtr.Zero; while((h=FindWindowEx(IntPtr.Zero,h,"#32770",null))!=IntPtr.Zero){int pid;GetWindowThreadProcessId(h,out pid);var b=GetDlgItem(h,id);if(pid==process && IsWindowVisible(h) && b!=IntPtr.Zero && IsWindowVisible(b))return h;}return IntPtr.Zero;}
  [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr parent,int id);
  [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Point point);
  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
@@ -18,7 +22,7 @@ function Wait-Read($Body,$Label) {
 }
 function Press($Process,$Id) {
   $button=Wait-Read {
-    $dialog=[T]::FindOf('#32770',$Process.Id)
+    $dialog=[Dialog]::ForButton($Process.Id,$Id)
     if ($dialog -eq [IntPtr]::Zero) {return}
     $b=[Dialog]::GetDlgItem($dialog,$Id)
     if ($b -eq [IntPtr]::Zero) {return}
