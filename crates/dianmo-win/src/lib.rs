@@ -32,6 +32,8 @@ mod sink;
 #[cfg(windows)]
 pub mod tabtip;
 #[cfg(windows)]
+mod taskbar;
+#[cfg(windows)]
 mod tray;
 #[cfg(windows)]
 mod window;
