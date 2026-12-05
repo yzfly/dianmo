@@ -34,6 +34,9 @@ cursor = api("SetCursorPos", w.BOOL, c.c_int, c.c_int)
 mouse = api("mouse_event", None, w.DWORD, w.DWORD, w.DWORD, w.DWORD, c.c_size_t)
 send_text = api("SetWindowTextW", w.BOOL, w.HWND, w.LPCWSTR)
 get_item = api("GetDlgItem", w.HWND, w.HWND, c.c_int)
+send = api("SendMessageW", w.LPARAM, w.HWND,w.UINT,w.WPARAM,w.LPARAM)
+kb = api("keybd_event",None,c.c_ubyte,c.c_ubyte,w.DWORD,c.c_size_t)
+show=api("ShowWindow",w.BOOL,w.HWND,c.c_int)
 enum_children = api("EnumChildWindows", w.BOOL, w.HWND, CALL, w.LPARAM)
 
 instance = "ClickSuite"
@@ -156,14 +159,31 @@ def choose(h,path):
         return True
     enum_children(h,child,0)
     assert fields,"filename edit missing"
-    send_text(fields[-1],str(path))
-    post(h,0x111,1,0)
+    bring(h)
+    kb(0x12,0,0,0);kb(0x4E,0,0,0);kb(0x4E,0,2,0);kb(0x12,0,2,0)
+    time.sleep(.15)
+    # The classic and modern dialogs both expose the filename edit under a combo.
+    names = []
+    for k in fields:
+        parent=api("GetParent",w.HWND,w.HWND)(k)
+        pc=c.create_unicode_buffer(80);get_class(parent,pc,80)
+        names.append(pc.value)
+    field=next((k for k,pc in zip(fields,names) if pc=="ComboBox"),fields[-1])
+    data=c.create_unicode_buffer(str(path))
+    send(field,0x000C,0,c.addressof(data))
+    buff=c.create_unicode_buffer(1024)
+    send(field,0x000D,1024,c.addressof(buff))
+    print("file picker input", buff.value, names, flush=True)
+    assert buff.value==str(path)
+    btn=get_item(h,1)
+    assert btn, "Open/Save button missing"
+    send(btn,0x00F5,0,0)  # BM_CLICK
     wait(lambda:not is_visible(h),"native file dialog accepted",12)
 def open_settings():
     subprocess.run([exe,"--settings","--instance",instance,"--no-elevate"],timeout=8,check=True)
     return wait(lambda:window("DianmoAppWindow","设置"),"settings window")
 def start():
-    return subprocess.Popen([exe,"--hidden","--instance",instance,"--no-elevate"], env=dict(os.environ,DIANMO_SETTINGSMAP=str(mapfile)))
+    return subprocess.Popen([exe,"--hidden","--instance",instance,"--no-elevate"], env=dict(os.environ,DIANMO_SETTINGSMAP=str(mapfile),DIANMO_KEYMAP=str(out/"keymap.txt"),DIANMO_FOCUS_LOG=str(out/"focus.log")))
 def stop():
     subprocess.run([exe,"--quit","--instance",instance],timeout=12,check=True);dm.wait(12)
 def setup():
@@ -188,6 +208,7 @@ def general():
     cfg("layout/English","SetLayout(English)","chinese","false")
     cfg("layout/全拼","SetLayout(Pinyin)","chinese","true")
     switch("auto_show","SetAutoShow","auto_show",False)
+    wait(lambda:"auto_show_click/双击" in elements(),"enable tap-count options",22)
     choices("auto_show_click","SetAutoShowClick","auto_show_click",[("双击","double"),("单击","single")])
     switch("autostart","SetAutostart","autostart")
     choices("theme","SetTheme","theme",[("深色","dark"),("浅色","light"),("跟随系统","system")])
@@ -247,6 +268,9 @@ def dictionary():
     reset_confirm("清空","确定清空","ClearUserDict")
 def voice():
     nav("语音")
+    key(sw,0x24)
+    for i,url in enumerate(["https://z.weixin.qq.com/","https://shurufa.doubao.com/pc"]):
+        action("去下载",'OpenUrl("'+url,i)
     for engine in ["wetype","doubao_ime","doubao","system"]:
         cfg("engine_"+engine,"SetVoiceEngine(","voice_engine",engine)
     action("选择…","PickDoubaoExe"); dismiss(dialog("选择豆包"))
@@ -307,6 +331,53 @@ def onboarding():
     navigate("开始使用",right-66)
     wait(lambda:settings().get("onboarded")=="true" and not is_visible(h),"finished onboarding")
     record("引导完成","onboarded=true and closed")
+def privacy():
+    nav("常规")
+    cfg("auto_show","SetAutoShow(false)","auto_show","false")
+    nav("剪贴板")
+    assert settings()["clip_skip_passwords"]=="true" and settings()["clip_history"]=="true"
+    key(sw,0x1b)
+    wait(lambda:not is_visible(sw),"settings closed")
+    file=out/"password-test-window"
+    app=subprocess.Popen(["powershell","-NoProfile","-STA","-File","scripts/release/password-fixture.ps1",file])
+    try:
+        h=int(wait(lambda:read(file).strip(),"password fixture window",20))
+        for label,y in [("normal",32),("password",92)]:
+            tapxy(h,110,y);time.sleep(1.2)
+            kb(0x11,0,0,0);kb(0x43,0,0,0);kb(0x43,0,2,0);kb(0x11,0,2,0)
+            wait(lambda:label in read(Path(str(file)+".copy")),label+" copy in focused field")
+            time.sleep(.45)
+        show(h,0)
+        hidden=api("FindWindowW",w.HWND,w.LPCWSTR,w.LPCWSTR)("DianmoKeyboard",None)
+        post(hidden,0x8001,1,0)
+        wait(lambda:is_visible(hidden),"keyboard shown")
+        def keys():
+            return {t[0]:tuple(map(float,t[1:])) for line in read(out/"keymap.txt").splitlines()
+                    if len(t:=line.split())==3}
+        co=wait(lambda:keys().get("clipboard"),"clipboard panel control")
+        tapxy(hidden,*co)
+        wait(lambda:"clearclips" in keys() or "clip0" in keys(),"clipboard cards")
+        time.sleep(.3)
+        cards=[s for s in keys() if s.startswith("clip") and s[4:].isdigit()]
+        record("password capture (ordinary control + one seeded pin)",cards)
+        assert len(cards)==2, f"Password clipboard entry was recorded with auto-show OFF: {cards}"
+    finally:
+        app.terminate();app.wait(10)
+def admin():
+    nav("常规")
+    action("一键修复","FixAdminTask")
+    wait(lambda:"fixing the admin task: Ok" in log(),"admin task registered",15)
+    got=subprocess.check_output(["schtasks","/query","/tn","DianmoClickSuite","/xml"]).decode("utf-16",errors="replace")
+    assert "HighestAvailable" in got or "HighestAvailable" in got.replace("\x00","")
+    record("管理员窗口支持","highest privilege scheduled task registered")
+def updates():
+    nav("关于")
+    action("检查更新","CheckUpdate")
+    wait(lambda:"立即更新" in elements(),"available update (test version)",35)
+    action("立即更新","InstallUpdate")
+    wait(lambda:"重试" in elements(),"download refused in fake-version mode")
+    action("重试","CheckUpdate")
+    wait(lambda:"立即更新" in elements(),"manual retry resolves available update",35)
 if __name__=="__main__":
     if os.environ.get("RUNNER_ENVIRONMENT")!="github-hosted": raise RuntimeError("Disposable runner required")
     try:
