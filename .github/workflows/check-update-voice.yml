@@ -1,0 +1,28 @@
+name: Update buttons and voice engines
+on:
+  push:
+    branches: [check/update-voice-027]
+permissions:
+  contents: read
+jobs:
+  click:
+    runs-on: windows-2022
+    timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      matrix:
+        feature: [update, voice]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - shell: pwsh
+        env:
+          FEATURE: ${{ matrix.feature }}
+        run: |
+          $v=if ($env:FEATURE -eq 'update') {'0.2.6'} else {'0.2.7'}
+          $setup="$env:RUNNER_TEMP/testinstall.exe"
+          Invoke-WebRequest "https://github.com/yzfly/dianmo/releases/download/v$v/DianmoSetup-$v.exe" -OutFile $setup
+          if ((Start-Process $setup -ArgumentList '/S /NORUN --instance Audit' -PassThru -Wait).ExitCode) {throw 'Setup failed'}
+          python scripts/release/test-update-voice.py
+          exit $LASTEXITCODE
