@@ -262,7 +262,8 @@ def dictionary():
     wait(lambda:"user dictionary Import" in log(),"import picked")
     exported=out/"export-user-dictionary.txt"
     action("导出","ExportUserDict");choose(dialog("导出用户词库"),exported)
-    wait(lambda:exported.exists(),"exported file")
+    wait(lambda:"已导出 1 个词" in log(),"one entry exported")
+    exported=Path(next(l.split("user dictionary Export: ",1)[1] for l in log().splitlines() if "user dictionary Export: " in l))
     assert "点墨测试" in read(exported), read(exported)[:200]
     record("用户词库往返","fixture found in exported user dictionary")
     reset_confirm("清空","确定清空","ClearUserDict")
@@ -356,6 +357,8 @@ def privacy():
                     if len(t:=line.split())==3}
         co=wait(lambda:keys().get("clipboard"),"clipboard panel control")
         tapxy(hidden,*co)
+        # Opening the panel changes only the view; the keymap is emitted on the next app event.
+        open_settings()
         wait(lambda:"clearclips" in keys() or "clip0" in keys(),"clipboard cards")
         time.sleep(.3)
         cards=[s for s in keys() if s.startswith("clip") and s[4:].isdigit()]
@@ -367,8 +370,8 @@ def admin():
     nav("常规")
     action("一键修复","FixAdminTask")
     wait(lambda:"fixing the admin task: Ok" in log(),"admin task registered",15)
-    got=subprocess.check_output(["schtasks","/query","/tn","DianmoClickSuite","/xml"]).decode("utf-16",errors="replace")
-    assert "HighestAvailable" in got or "HighestAvailable" in got.replace("\x00","")
+    got=subprocess.check_output(["powershell","-NoProfile","-Command","(Get-ScheduledTask -TaskName DianmoClickSuite).Principal.RunLevel"]).strip()
+    assert got==b"Highest", got
     record("管理员窗口支持","highest privilege scheduled task registered")
 def updates():
     nav("关于")
