@@ -58,6 +58,7 @@ unsafe extern "system" fn paste_hook(code: i32, msg: WPARAM, data: LPARAM) -> LR
 
 pub(super) struct WeTypeDelivery {
     thread: Option<u32>,
+    target: usize,
     paste: Arc<AtomicU64>,
     field: HWND,
     selection: Option<(u32, u32)>,
@@ -95,6 +96,7 @@ impl WeTypeDelivery {
             });
         Self {
             thread: rx.recv().ok(),
+            target,
             paste,
             field,
             selection,
@@ -105,8 +107,12 @@ impl WeTypeDelivery {
         self.paste.load(Ordering::Acquire) == u64::from(seq) + 1
     }
 
+    pub fn target_active(&self) -> bool {
+        (unsafe { GetForegroundWindow() }.0 as usize == self.target) && self.field == focused_field()
+    }
+
     pub fn delivered(&self, seq: u32, text: &str) -> bool {
-        let after = (self.field == focused_field()).then(|| selection(self.field)).flatten();
+        let after = selection(self.field);
         delivered(self.selection, after, text.encode_utf16().count(), self.pasted(seq))
     }
 }

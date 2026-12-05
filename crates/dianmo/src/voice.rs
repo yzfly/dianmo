@@ -254,6 +254,12 @@ enum Phase {
     Failed(String),
 }
 
+struct WeTypeCopy {
+    seq: u32,
+    seen_at: Instant,
+    identified: bool,
+}
+
 /// The voice controller. Create one, call [`toggle`](Voice::toggle) on the mic key / voice ball,
 /// and [`poll`](Voice::poll) from a timer while [`needs_poll`](Voice::needs_poll).
 pub struct Voice {
@@ -275,8 +281,7 @@ pub struct Voice {
     clip_seq: u32,
     clip_saved: Option<ClipSnapshot>,
     wetype_delivery: Option<WeTypeDelivery>,
-    // The generation first seen, when it appeared, and whether the voice window identified it.
-    wetype_copy: Option<(u32, Instant, bool)>,
+    wetype_copy: Option<WeTypeCopy>,
     report: VoiceReport,
     log: Option<fn(&str)>,
 }
@@ -521,7 +526,6 @@ impl Voice {
     /// DouBaoVoice has no cancel: this stops it like [`stop`](Voice::stop) (it pastes what it
     /// heard; the clipboard is still restored afterwards).
     pub fn cancel(&mut self) {
-        self.wetype_delivery = None;
         let now = Instant::now();
         match (self.engine, &self.phase) {
             (VoiceEngine::DoubaoVoice, Phase::Starting { .. } | Phase::Listening) => {
@@ -550,6 +554,7 @@ impl Voice {
         } else {
             self.clip_saved = None;
             self.phase = Phase::Idle;
+            self.wetype_delivery = None;
         }
     }
 
@@ -651,7 +656,8 @@ impl Voice {
                     }
                     Some(t) => {
                         let wait = if engine == VoiceEngine::WeType { CLIPBOARD_WAIT } else { DOUBAO_RESULT_WAIT };
-                        if now - t > wait {
+                        let settling = self.wetype_copy.as_ref().is_some_and(|copy| copy.seen_at.elapsed() < PASTE_GRACE);
+                        if now - t > wait && !settling {
                             self.finish_clipboard(false);
                             self.phase = Phase::Idle;
                         }
@@ -722,14 +728,15 @@ impl Voice {
         if self.engine == VoiceEngine::WeType {
             // WeType first writes the text, then may send Ctrl+V. Let the target handle its
             // input before reading its selection or restoring the clipboard used for the paste.
-            let (seen, since, identified) = *self.wetype_copy.get_or_insert((seq, Instant::now(), from_engine));
-            if seen != seq {
+            let copy = self.wetype_copy.get_or_insert_with(|| WeTypeCopy { seq, seen_at: Instant::now(), identified: false });
+            if copy.seq != seq {
                 self.logf(format_args!("voice: clipboard replaced during delivery; left alone"));
                 self.clip_saved = None;
                 return true;
             }
-            if since.elapsed() < PASTE_GRACE { return false; }
-            from_engine = from_engine || owner.is_none() && (identified || self.wetype_delivery.as_ref().is_some_and(|w| w.pasted(seq)));
+            copy.identified |= from_engine;
+            if copy.seen_at.elapsed() < PASTE_GRACE { return false; }
+            from_engine |= owner.is_none() && (copy.identified || self.wetype_delivery.as_ref().is_some_and(|w| w.pasted(seq)));
         }
         if !from_engine {
             self.logf(format_args!("voice: clipboard change not attributed to voice engine; left alone"));
@@ -738,7 +745,9 @@ impl Voice {
         }
         let Some(text) = read_clipboard_text(seq) else { return false };
         if text.is_empty() { return false; }
-        if self.wetype_delivery.as_ref().is_some_and(|watch| watch.delivered(seq, &text)) {
+        if self.wetype_delivery.as_ref().is_some_and(|watch| !watch.target_active()) {
+            self.logf(format_args!("voice: original field lost focus; result not sent"));
+        } else if self.wetype_delivery.as_ref().is_some_and(|watch| watch.delivered(seq, &text)) {
             self.logf(format_args!("voice: WeType delivered the result to the target"));
         } else {
             self.report.typed_chars = text.chars().count();
@@ -749,12 +758,17 @@ impl Voice {
         true
     }
 
-    /// Ends the clipboard part of a session: restores the saved clipboard if WeType replaced it
-    /// (or `force` after typing its result).
+    /// Restore only the observed clipboard generation, including when a pending session is cancelled.
     fn finish_clipboard(&mut self, force: bool) {
         let seq = unsafe { GetClipboardSequenceNumber() };
         let changed = seq != self.clip_seq;
-        if !(force || changed && clipboard_from_engine(self.engine, clipboard_owner_exe().as_deref())) {
+        let owner = clipboard_owner_exe();
+        let observed = self.wetype_copy.as_ref();
+        let stale = observed.is_some_and(|copy| copy.seq != seq);
+        let identified = clipboard_from_engine(self.engine, owner.as_deref()) || self.engine == VoiceEngine::WeType
+            && owner.is_none() && (observed.is_some_and(|copy| copy.identified)
+                || self.wetype_delivery.as_ref().is_some_and(|watch| watch.pasted(seq)));
+        if stale || !(force || changed && identified) {
             self.clip_saved = None;
             return;
         }
