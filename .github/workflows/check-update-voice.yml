@@ -1,45 +1,49 @@
-name: Update buttons and voice engines
+name: Virtual audio and third-party speech
 on:
   push:
     branches: [check/update-voice-027]
 permissions:
   contents: read
 jobs:
-  click:
+  verify:
     runs-on: windows-2022
-    timeout-minutes: 6
+    timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
-        feature: [update, voice, sound]
+        feature: [sound, wetype]
+    env:
+      FEATURE: ${{ matrix.feature }}
+      PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - shell: pwsh
-        env:
-          FEATURE: ${{ matrix.feature }}
-          PYTHONUTF8: "1"
+      - name: Install WeType 3.0.4.12
+        if: matrix.feature == 'wetype'
+        shell: pwsh
         run: |
-          if ($env:FEATURE -eq 'sound') {
-            $pkg=Join-Path $env:RUNNER_TEMP cable.zip
-            $dir=Join-Path $env:RUNNER_TEMP test-audio
-            Invoke-WebRequest https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack45.zip -OutFile $pkg
-            if ((Get-FileHash $pkg).Hash -ne 'b950e39f01af1d04ea623c8f6d8eb9b6ea5c477c637295fabf20631c85116bfb') {throw 'Unexpected audio fixture'}
-            Expand-Archive $pkg $dir
-            $signed=Get-AuthenticodeSignature "$dir/vbaudio_cable64_win10.cat"
-            if ($signed.Status -ne 'Valid') {throw "Audio driver signature: $($signed.Status)"}
-            $proc=Start-Process "$dir/VBCABLE_Setup_x64.exe" -WorkingDirectory $dir -ArgumentList '-i -h' -PassThru
-            if (-not $proc.WaitForExit(45000)) {throw 'Audio fixture install timed out'}
-            Start-Service AudioEndpointBuilder,Audiosrv
-            Start-Sleep -Seconds 4
-            Get-PnpDevice -PresentOnly -Class AudioEndpoint -ErrorAction SilentlyContinue | Select FriendlyName,Status | Format-Table
-            python -m pip -q install SoundCard numpy
-            if ($LASTEXITCODE) {exit $LASTEXITCODE}
-          }
-          $v=if ($env:FEATURE -eq 'update') {'0.2.6'} else {'0.2.7'}
-          $setup="$env:RUNNER_TEMP/testinstall.exe"
-          Invoke-WebRequest "https://github.com/yzfly/dianmo/releases/download/v$v/DianmoSetup-$v.exe" -OutFile $setup
-          if ((Start-Process $setup -ArgumentList '/S /NORUN --instance Audit' -PassThru -Wait).ExitCode) {throw 'Setup failed'}
+          $p="$env:RUNNER_TEMP/wetype.exe"
+          curl.exe -fsSL --max-time 100 https://download.z.weixin.qq.com/app/win/WeTypeSetup_3.0.4.12_3.exe -o $p
+          if ((Get-FileHash $p).Hash -ne 'E58DE8C7BB645486303DA687EC2701F781A082584E6F4C40F31C364AB2C8C614') {throw 'Unexpected WeType installer'}
+          $s=Get-AuthenticodeSignature $p
+          Write-Output "WeType $($s.Status) $($s.SignerCertificate.Subject)"
+          if ($s.Status -ne 'Valid') {throw 'WeType signature'}
+          $proc=Start-Process $p -ArgumentList '/s' -PassThru
+          if (-not $proc.WaitForExit(75000)) {Write-Warning 'Vendor setup still open'}
+          Get-Process *wetype* -ErrorAction SilentlyContinue | Select Name,MainWindowTitle,Path | Format-Table -Wrap
+          Get-WinUserLanguageList | Format-List
+          exit 0
+      - name: Install signed virtual audio endpoints
+        shell: pwsh
+        run: ./scripts/release/virtual-cable.ps1
+      - name: Real output
+        shell: pwsh
+        run: |
+          python -m pip -q install SoundCard numpy scipy
+          $p="$env:RUNNER_TEMP/setup.exe"
+          Invoke-WebRequest https://github.com/yzfly/dianmo/releases/download/v0.2.7/DianmoSetup-0.2.7.exe -OutFile $p
+          if ((Start-Process $p -ArgumentList '/S /NORUN --instance Audit' -PassThru -Wait).ExitCode) {throw 'Setup failed'}
+          Expand-Archive scripts/release/candidate.zip "$env:LOCALAPPDATA/Dianmo-Audit" -Force
           python scripts/release/test-update-voice.py
           exit $LASTEXITCODE
