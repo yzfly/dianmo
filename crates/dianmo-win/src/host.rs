@@ -20,6 +20,7 @@ use windows::Win32::Graphics::Gdi::{
     PAINTSTRUCT, ScreenToClient,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Accessibility::HWINEVENTHOOK;
 use windows::Win32::UI::Controls::{FEEDBACK_TYPE, SetWindowFeedbackSetting};
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForMonitor, MDT_EFFECTIVE_DPI, SetProcessDpiAwarenessContext,
@@ -29,7 +30,7 @@ use windows::Win32::UI::Input::Pointer::{EnableMouseInPointer, GetPointerType};
 use windows::Win32::UI::Shell::{NIN_SELECT, QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetClientRect, GetMessageW,
-    GetWindowLongPtrW, HWND_BOTTOM, HWND_TOPMOST, KillTimer, MA_NOACTIVATE, MSG, PA_NOACTIVATE, POINTER_INPUT_TYPE, PT_MOUSE,
+    GetWindowLongPtrW, HWND_BOTTOM, HWND_TOPMOST, KillTimer, MA_NOACTIVATE, MSG, OBJID_WINDOW, PA_NOACTIVATE, POINTER_INPUT_TYPE, PT_MOUSE,
     PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SPI_SETWORKAREA, SW_HIDE,
     SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetTimer, SetWindowLongPtrW, SetWindowPos,
     ShowWindow, TranslateMessage, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED,
@@ -43,6 +44,7 @@ use crate::appbar::{ABN_FULLSCREENAPP, ABN_POSCHANGED, ABN_STATECHANGE, AppBar};
 use crate::canvas::Renderer;
 use crate::clock::now_ms;
 use crate::handle::{BallEvent, BallPos, BallState, EdgeHandle};
+use crate::taskbar::{self, BottomTaskbar};
 use crate::tray::{self, Choice, Tray, TrayItem};
 use crate::window::{self, AppWindow, PendingWindow, WindowId, WindowOptions};
 
@@ -483,6 +485,7 @@ pub(crate) struct Host {
     visible: bool,
     appbar_on: bool,
     appbar: AppBar,
+    taskbar_watch: Option<taskbar::Watch>,
     dpi: u32,
     /// Width (DIPs) and the view's preferred height when the window was last docked: when the
     /// view wants another height (电脑键盘 on a narrow screen, height setting), it is docked again.
@@ -654,6 +657,7 @@ pub fn run_with(view: Box<dyn View>, app: Box<dyn App>, opts: HostOptions) -> Re
                 visible: false,
                 appbar_on,
                 appbar: AppBar::default(),
+                taskbar_watch: None,
                 dpi,
                 docked: (0.0, 0.0),
                 sized: (0, 0, 0),
@@ -1125,6 +1129,18 @@ fn set_visible(visible: bool) -> Requests {
     req
 }
 
+unsafe extern "system" fn taskbar_moved(
+    _: HWINEVENTHOOK, _: u32, hwnd: HWND, object: i32, child: i32, _: u32, _: u32,
+) {
+    if object == OBJID_WINDOW.0 && child == 0 {
+        with(|h| {
+            if h.taskbar_watch.as_ref().is_some_and(|watch| watch.hwnd == hwnd) {
+                post_cmd(h.hwnd, CMD_LAYOUT);
+            }
+        });
+    }
+}
+
 /// Docks the window at the bottom of its monitor (AppBar-negotiated when registered), sizes it
 /// for the view, and places the edge handle when hidden.
 fn layout() {
@@ -1156,10 +1172,18 @@ fn layout() {
             return;
         };
         let height = ((pref * scale).round() as i32).clamp(1, max_h.max(1));
+        let tray = if visible { taskbar::on_monitor(mon) } else { None };
+        with(|h| {
+            if h.taskbar_watch.as_ref().map(|watch| watch.hwnd) != tray {
+                h.taskbar_watch = tray.and_then(|hwnd| taskbar::Watch::new(hwnd, Some(taskbar_moved)));
+            }
+        });
+        let taskbar = tray.and_then(|hwnd| BottomTaskbar::measure(hwnd, mi.rcMonitor));
         let rect = if registered {
-            appbar_op(|ab, hwnd| ab.place_bottom(hwnd, mi.rcMonitor, height)).unwrap_or_default()
+            appbar_op(|ab, hwnd| ab.place_bottom(hwnd, mi.rcMonitor, height, taskbar)).unwrap_or_default()
         } else {
-            RECT { top: base.bottom - height, ..base }
+            let bottom = taskbar.map_or(base.bottom, |bar| bar.dock_bottom(base.bottom));
+            RECT { top: bottom - height, bottom, ..base }
         };
         let flags = if visible { SWP_NOACTIVATE | SWP_SHOWWINDOW } else { SWP_NOACTIVATE | SWP_NOZORDER };
         let _ = SetWindowPos(

@@ -2,6 +2,10 @@
 
 点墨 Dianmo 的版本变化都记在这里。版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.2.7] - 2026-12-04
+
+- Windows 11 平板任务栏展开或收成细条时，键盘会随任务栏移动。「为键盘留出屏幕空间」开关只控制应用窗口是否给键盘让位。感谢 @SEY0RK 反馈。[#10](https://github.com/yzfly/dianmo/issues/10)
+
 ## [0.2.6] - 2026-11-28
 
 - 九宫格的 2–9 键支持长按选数字和小写字母。例如长按 7，原地松手输入 7，滑到 p、q、r 或 s 松手输入该字母。短按仍用于拼音输入。[#7](https://github.com/yzfly/dianmo/issues/7)

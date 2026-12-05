@@ -85,6 +85,10 @@ jobs:
           } else {
             ./scripts/release/verify.ps1 -Setup "./$env:PREFIX-$env:VERSION.exe" -Version $env:VERSION -Arch $env:ARCH -Probe ./bin/probe.exe
           }
+      - name: Follow the Windows 11 tablet taskbar on its default desktop
+        if: matrix.arch == 'arm64'
+        shell: pwsh
+        run: ./scripts/release/verify-tablet-taskbar.ps1 (Resolve-Path dist/dianmo.exe).Path
       - uses: actions/upload-artifact@v7
         with:
           name: installer-${{ matrix.arch }}

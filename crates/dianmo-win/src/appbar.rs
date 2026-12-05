@@ -11,6 +11,8 @@ use windows::Win32::UI::Shell::{
     ABE_BOTTOM, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, ABM_WINDOWPOSCHANGED, APPBARDATA, SHAppBarMessage,
 };
 
+use crate::taskbar::BottomTaskbar;
+
 /// For the panic hook: the AppBar window, if registered.
 static REGISTERED: AtomicIsize = AtomicIsize::new(0);
 static HOOKED: AtomicBool = AtomicBool::new(false);
@@ -22,8 +24,8 @@ fn data(hwnd: HWND) -> APPBARDATA {
 #[derive(Debug, Default)]
 pub(crate) struct AppBar {
     registered: bool,
-    /// Last rectangle passed to `ABM_SETPOS`, to avoid feedback loops with work-area broadcasts.
-    last: Option<RECT>,
+    /// Requested and granted reservation, to avoid feedback loops with work-area broadcasts.
+    last: Option<(RECT, RECT)>,
 }
 
 impl AppBar {
@@ -68,20 +70,27 @@ impl AppBar {
 
     /// Negotiates a `height` px strip at the bottom of `monitor` (the shell moves it above the
     /// taskbar and other bottom AppBars) and reserves it. Returns the rectangle to occupy.
-    pub(crate) fn place_bottom(&mut self, hwnd: HWND, monitor: RECT, height: i32) -> RECT {
+    pub(crate) fn place_bottom(&mut self, hwnd: HWND, monitor: RECT, height: i32, taskbar: Option<BottomTaskbar>) -> RECT {
         let mut d = data(hwnd);
         d.uEdge = ABE_BOTTOM;
         d.rc = RECT { top: monitor.bottom - height, ..monitor };
         unsafe { SHAppBarMessage(ABM_QUERYPOS, &mut d) };
-        d.rc.top = d.rc.bottom - height;
-        if self.last != Some(d.rc) {
-            let want = d.rc;
-            unsafe { SHAppBarMessage(ABM_SETPOS, &mut d) };
-            // SETPOS may adjust again; we take what we're given (height preserved from bottom).
-            d.rc.top = d.rc.bottom.min(want.bottom) - height;
-            self.last = Some(d.rc);
-        }
-        self.last.unwrap_or(d.rc)
+        let bottom = taskbar.map_or(d.rc.bottom, |bar| bar.dock_bottom(d.rc.bottom));
+        // Reserve up to the keyboard's actual top. The shell may already reserve part
+        // of the keyboard's height for an expanded taskbar even while it is collapsed.
+        d.rc.top = (bottom - height).min(d.rc.bottom);
+        let wanted = d.rc;
+        let granted = match self.last {
+            Some((previous, granted)) if previous == wanted => granted,
+            _ => {
+                unsafe { SHAppBarMessage(ABM_SETPOS, &mut d) };
+                self.last = Some((wanted, d.rc));
+                d.rc
+            }
+        };
+        // A competing AppBar can move the reservation between QUERYPOS and SETPOS.
+        let bottom = bottom + (granted.bottom - wanted.bottom).min(0);
+        RECT { top: bottom - height, bottom, ..granted }
     }
 
     pub(crate) fn window_pos_changed(&self, hwnd: HWND) {
