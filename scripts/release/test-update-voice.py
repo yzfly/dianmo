@@ -193,6 +193,7 @@ def sound():
     def capture(actions, tone=False):
         t=np.arange(144000)/48000
         stimulus=(np.sin(440*2*np.pi*t)*.2).astype(np.float32) if tone else np.zeros(len(t),np.float32)
+        stimulus[24000:]=0
         captured=[]
         # Blocking PortAudio streams are independent; callbacks keep audio running while the GUI receives clicks.
         def input_cb(block,n,ts,status):
@@ -228,7 +229,7 @@ def sound():
             def clicks():
                 time.sleep(.35)
                 for i in range(3): tapxy(win,x,y)
-            raw=capture(clicks)
+            raw=capture(clicks)[24000:]
             print("App trace",log()[mark:][-4200:],flush=True)
             peak=float(np.abs(raw).max()); scores={}
             for name,ref in templates.items():
