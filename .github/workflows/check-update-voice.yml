@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Install WeType 3.0.4.12
+      - name: Install signed WeType version for the test case
         if: startsWith(matrix.feature, 'wetype')
         shell: pwsh
         run: |
@@ -50,7 +50,7 @@ jobs:
           if ((Start-Process $p -ArgumentList '/S /NORUN --instance Audit' -PassThru -Wait).ExitCode) {throw 'Setup failed'}
           Expand-Archive scripts/release/candidate.zip "$env:LOCALAPPDATA/Dianmo-Audit" -Force
           if ($env:FEATURE.StartsWith('wetype')) {
-            & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /target:winexe "/out:$env:RUNNER_TEMP/SpeechTarget.exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll scripts/release/SpeechTarget.cs
+            & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /target:winexe "/out:$env:RUNNER_TEMP/SpeechTarget.exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll (Resolve-Path scripts/release/SpeechTarget.cs).Path
             if ($LASTEXITCODE) {throw 'Compile fixture'}
           }
           python scripts/release/test-update-voice.py
