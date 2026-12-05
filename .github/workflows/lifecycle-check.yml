@@ -17,10 +17,18 @@ jobs:
         with:
           name: installer-x64
           path: candidate
-          run-id: 47461616803
+          run-id: 47463361545
           github-token: ${{ github.token }}
       - shell: pwsh
         run: ./scripts/release/verify-interactive-lifecycle.ps1 (Get-ChildItem candidate/*.exe).FullName
+      - name: Exercise password-manager clipboard formats
+        shell: pwsh
+        run: |
+          python -m pip install -q pywin32
+          $p=(Get-ChildItem candidate/*.exe).FullName
+          if ((Start-Process $p -ArgumentList '/S /NORUN --instance Audit' -Wait -PassThru).ExitCode) {throw 'Install failed'}
+          python scripts/release/private-markers.py
+          exit $LASTEXITCODE
       - if: failure()
         shell: pwsh
         run: |

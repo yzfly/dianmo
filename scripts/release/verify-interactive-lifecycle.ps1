@@ -58,7 +58,7 @@ function Install {
   $p=Start-Process $Setup -ArgumentList "/NORUN --instance $instance" -PassThru
   if (-not $p.WaitForExit(60000) -or $p.ExitCode) { throw 'Interactive installation failed' }
   $entry=Get-ItemProperty $key
-  if ($entry.DisplayVersion -ne '0.2.7' -or -not (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue)) { throw 'Uninstall registration or task missing' }
+  if ($entry.DisplayVersion -ne '0.2.8' -or -not (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue)) { throw 'Uninstall registration or task missing' }
 }
 function Uninstall($id,$code) {
   $p=Start-Process $exe -ArgumentList "--uninstall --instance $instance" -PassThru
