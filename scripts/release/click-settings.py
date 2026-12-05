@@ -362,8 +362,9 @@ def privacy():
         wait(lambda:"clearclips" in keys() or "clip0" in keys(),"clipboard cards")
         time.sleep(.3)
         cards=[s for s in keys() if s.startswith("clip") and s[4:].isdigit()]
-        record("password capture (ordinary control + one seeded pin)",cards)
         assert len(cards)==2, f"Password clipboard entry was recorded with auto-show OFF: {cards}"
+        assert "Password" in read(out/"focus.log"), "Native password field not classified"
+        record("密码框样本已排除（一个普通样本 + 一个固定项）",cards)
     finally:
         app.terminate();app.wait(10)
 def admin():
