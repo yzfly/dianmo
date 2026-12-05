@@ -41,7 +41,7 @@ jobs:
       - name: Real output
         shell: pwsh
         run: |
-          python -m pip -q install SoundCard numpy scipy pillow
+          python -m pip -q install SoundCard numpy scipy pillow sounddevice pycaw
           $p="$env:RUNNER_TEMP/setup.exe"
           Invoke-WebRequest https://github.com/yzfly/dianmo/releases/download/v0.2.7/DianmoSetup-0.2.7.exe -OutFile $p
           if ((Start-Process $p -ArgumentList '/S /NORUN --instance Audit' -PassThru -Wait).ExitCode) {throw 'Setup failed'}

@@ -176,26 +176,46 @@ def sound():
     from concurrent.futures import ThreadPoolExecutor
     import threading
     speaker, mic = devices()
+    import sounddevice as sd
     import soundcard as sc
-    import winsound
-    mic = sc.get_microphone(speaker.id,include_loopback=True)
-    assert mic.isloopback
-    padding=profile/"inaudible.wav"
-    wavfile.write(str(padding),48000,np.zeros((192000,2),dtype=np.int16))
+    from pycaw.pycaw import AudioUtilities
+    endpoint=AudioUtilities.GetSpeakers().EndpointVolume
+    print("Master mute",endpoint.GetMute(),"volume",endpoint.GetMasterVolumeLevelScalar(),flush=True)
+    endpoint.SetMute(0,None)
+    endpoint.SetMasterVolumeLevelScalar(1.0,None)
+    print(sd.query_devices(),flush=True)
+    host=next(i for i,h in enumerate(sd.query_hostapis()) if h["name"]=="Windows WASAPI")
+    inp=next(i for i,d in enumerate(sd.query_devices()) if d["hostapi"]==host and "CABLE Output" in d["name"] and d["max_input_channels"]>=2)
+    out=next(i for i,d in enumerate(sd.query_devices()) if d["hostapi"]==host and "Speakers (VB-Audio" in d["name"] and d["max_output_channels"]>=2)
+    print("Exact virtual input / output",inp,out,flush=True)
+    def capture(actions, tone=False):
+        t=np.arange(144000)/48000
+        stimulus=(np.sin(440*2*np.pi*t)*.2).astype(np.float32) if tone else np.zeros(len(t),np.float32)
+        captured=[]
+        # Blocking PortAudio streams are independent; callbacks keep audio running while the GUI receives clicks.
+        def input_cb(block,n,ts,status):
+            captured.append(block.copy())
+        position=0
+        def output_cb(block,n,ts,status):
+            nonlocal position
+            block.fill(0)
+            count=min(n,len(stimulus)-position)
+            if count>0:
+                block[:count]=stimulus[position:position+count,None]
+                position+=count
+        with sd.InputStream(samplerate=48000,device=inp,channels=2,callback=input_cb),sd.OutputStream(samplerate=48000,device=out,channels=2,callback=output_cb):
+            time.sleep(.3)
+            actions()
+            time.sleep(1.2)
+        assert captured,"No PortAudio capture callback"
+        return np.concatenate(captured,axis=0)[:,0].astype(float)
     templates={}
     for style in ["crisp","soft"]:
         rate,data=wavfile.read(f"crates/dianmo/res/sounds/{style}_char.wav")
         templates[style]=signal.resample_poly(data.astype(float)/32768,48000,rate)
-    print("Default render",speaker.name,speaker.id,"loopback",mic.name,mic.id,flush=True)
-    calibration=profile/"calibration.wav"
-    t=np.arange(96000)/48000
-    tone=(np.sin(t*2*np.pi*440)*6400).astype(np.int16)
-    wavfile.write(str(calibration),48000,np.column_stack((tone,tone)))
-    with mic.recorder(samplerate=48000,channels=2) as rec:
-        winsound.PlaySound(str(calibration),winsound.SND_FILENAME|winsound.SND_ASYNC)
-        calibration_audio=rec.record(numframes=72000)
-        print("Reference tone loopback channels",np.abs(calibration_audio).max(axis=0),flush=True)
-        winsound.PlaySound(None,0)
+    reference=float(np.abs(capture(lambda:None,tone=True)).max())
+    print("Reference tone via virtual microphone",reference,flush=True)
+    assert reference>.02,"Virtual cable reference tone missing"
     peaks={}
     for on,style,vol in [(False,"crisp","high"),(True,"crisp","low"),(True,"crisp","medium"),(True,"crisp","high"),(True,"soft","high")]:
         mark=len(log())
@@ -206,12 +226,7 @@ def sound():
             def clicks():
                 time.sleep(.35)
                 for i in range(3): tapxy(win,x,y)
-            with mic.recorder(samplerate=48000,channels=2) as rec, ThreadPoolExecutor(1) as pool:
-                winsound.PlaySound(str(padding),winsound.SND_FILENAME|winsound.SND_ASYNC)
-                action=pool.submit(clicks)
-                raw=rec.record(numframes=120000)[:,0].astype(float)
-                action.result(timeout=5)
-                winsound.PlaySound(None,0)
+            raw=capture(clicks)
             print("App trace",log()[mark:][-4200:],flush=True)
             peak=float(np.abs(raw).max()); scores={}
             for name,ref in templates.items():
