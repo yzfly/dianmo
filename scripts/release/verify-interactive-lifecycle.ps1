@@ -5,8 +5,9 @@ Add-Type @'
 using System;
 using System.Runtime.InteropServices;
 public static class Dialog {
+ [StructLayout(LayoutKind.Sequential)] public struct Point { public int x, y; }
  [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr parent,int id);
- [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(T.POINT point);
+ [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Point point);
  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
 }
 '@
@@ -24,7 +25,7 @@ function Press($Process,$Id) {
     [Dialog]::SetForegroundWindow($dialog)|Out-Null
     $r=New-Object T+RECT
     [void][T]::GetWindowRect($b,[ref]$r)
-    $pt=New-Object T+POINT
+    $pt=New-Object Dialog+Point
     $pt.x=[int](($r.left+$r.right)/2); $pt.y=[int](($r.top+$r.bottom)/2)
     if ([Dialog]::WindowFromPoint($pt) -eq $b) {return $pt}
   } "uninstaller dialog button id=$Id for PID $($Process.Id)"
