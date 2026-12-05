@@ -19,6 +19,7 @@ jobs:
       - shell: pwsh
         env:
           FEATURE: ${{ matrix.feature }}
+          PYTHONUTF8: "1"
         run: |
           $v=if ($env:FEATURE -eq 'update') {'0.2.6'} else {'0.2.7'}
           $setup="$env:RUNNER_TEMP/testinstall.exe"
