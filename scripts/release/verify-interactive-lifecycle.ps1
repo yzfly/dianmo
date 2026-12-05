@@ -60,7 +60,12 @@ $dirs=@([Environment]::GetFolderPath('Desktop'),[Environment]::GetFolderPath('Pr
 $links=@(Get-ChildItem -LiteralPath $dirs -Filter "*$instance*.lnk")
 if ($links.Count -ne 3) {throw "Expected three shortcuts, got $($links.Name)"}
 foreach ($link in $links) {
-  $item=$shortcutShell.CreateShortcut($link.FullName)
+  $copy=Join-Path $env:RUNNER_TEMP ("link-"+[guid]::NewGuid().ToString("N")+".lnk")
+  Copy-Item -LiteralPath $link.FullName -Destination $copy
+  $item=$shortcutShell.CreateShortcut($copy)
+  $bytes=[IO.File]::ReadAllBytes($link.FullName)
+  Write-Host "Link bytes $($bytes.Length) flags $([BitConverter]::ToInt32($bytes,20))"
+  if ($item.Arguments.Contains('--settings')) { $settingsLink=$link }
   Write-Host "Shortcut $($link.Name) -> $($item.TargetPath) $($item.Arguments) (installed at $((Get-Item $exe).FullName))"
   if (-not (Test-Path -LiteralPath $item.TargetPath) -or -not $item.Arguments.Contains($instance)) {throw "Invalid shortcut $($link.Name)"}
 }
@@ -68,7 +73,7 @@ $env:DIANMO_NO='onboarding'
 $appLink=$links | Where-Object {$_.DirectoryName -eq $dirs[0]} | Select-Object -First 1
 Start-Process $appLink.FullName
 Wait-Read { $app=Get-Process dianmo -ErrorAction SilentlyContinue | Where-Object {$_.Path -eq (Get-Item $exe).FullName}; foreach ($item in $app) {if ([T]::FindOf('DianmoKeyboard',$item.Id) -ne [IntPtr]::Zero){return $true}} } 'keyboard via Desktop shortcut' | Out-Null
-$settingsLink=$links | Where-Object {$shortcutShell.CreateShortcut($_.FullName).Arguments.Contains('--settings')} | Select-Object -First 1
+
 if (-not $settingsLink) {throw 'Missing settings shortcut'}
 Start-Process $settingsLink.FullName
 Wait-Read { $app=Get-Process dianmo -ErrorAction SilentlyContinue | Where-Object {$_.Path -eq (Get-Item $exe).FullName}; foreach ($item in $app) {$h=[T]::FindOf('DianmoAppWindow',$item.Id);if ($h -ne [IntPtr]::Zero -and [T]::IsWindowVisible($h)) {return $true}} } 'visible settings through Start menu shortcut' | Out-Null
