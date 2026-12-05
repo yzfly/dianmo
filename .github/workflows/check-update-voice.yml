@@ -41,10 +41,17 @@ jobs:
       - name: Real output
         shell: pwsh
         run: |
-          python -m pip -q install SoundCard numpy scipy
+          python -m pip -q install SoundCard numpy scipy pillow
           $p="$env:RUNNER_TEMP/setup.exe"
           Invoke-WebRequest https://github.com/yzfly/dianmo/releases/download/v0.2.7/DianmoSetup-0.2.7.exe -OutFile $p
           if ((Start-Process $p -ArgumentList '/S /NORUN --instance Audit' -PassThru -Wait).ExitCode) {throw 'Setup failed'}
           Expand-Archive scripts/release/candidate.zip "$env:LOCALAPPDATA/Dianmo-Audit" -Force
           python scripts/release/test-update-voice.py
           exit $LASTEXITCODE
+      - name: Speech UI on disposable desktop
+        if: always() && matrix.feature == 'wetype'
+        uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-speech-windows
+          path: ${{ runner.temp }}/speech-ui
+          retention-days: 3

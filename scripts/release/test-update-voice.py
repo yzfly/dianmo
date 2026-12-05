@@ -225,6 +225,21 @@ def wetype():
     find=api("FindWindowW",w.HWND,w.LPCWSTR,w.LPCWSTR)
     child=api("FindWindowExW",w.HWND,w.HWND,w.HWND,w.LPCWSTR,w.LPCWSTR)
     sp,mic=devices()
+    from PIL import ImageGrab
+    def snap(name):
+        targetdir=Path(os.environ["RUNNER_TEMP"],"speech-ui")
+        targetdir.mkdir(exist_ok=True)
+        ImageGrab.grab().save(targetdir/(name+".png"))
+        titles=[]
+        @CALL
+        def row(h,_):
+            if is_visible(h):
+                a,b=c.create_unicode_buffer(200),c.create_unicode_buffer(200)
+                get_class(h,a,200);get_text(h,b,200)
+                if b.value: titles.append((a.value,b.value))
+            return True
+        enum(row,0)
+        print(name,titles,flush=True)
     target=subprocess.Popen(["notepad.exe"])
     top=wait(lambda:find("Notepad",None),"notepad")
     edit=wait(lambda:child(top,0,"Edit",None),"notepad edit")
@@ -243,13 +258,16 @@ def wetype():
             p=w.POINT(round(x*get_dpi(win)/96),round(y*get_dpi(win)/96));client_to_screen(win,c.byref(p))
             assert root(at(p),2)==win,(p.x,p.y,at(p))
             cursor(p.x,p.y);mouse(2,0,0,0,0);time.sleep(.06);mouse(4,0,0,0,0)
+        snap("before")
         click_mic()
         time.sleep(2)
+        snap("active")
         print("After microphone click:",log()[mark:][-4000:],flush=True)
         sp.play(data,samplerate=rate)
         time.sleep(.6)
         click_mic()
         time.sleep(8)
+        snap("after")
         text=contents()
         print("Typed target text:",repr(text),"Voice trace:",log()[mark:][-5000:],flush=True)
         assert "天气" in text or "你好" in text,repr(text)
