@@ -23,6 +23,11 @@ class Target : Form {
                 if(what!=null) what += m.Msg==0x100 ? "_DOWN" : "_UP";
             }
             if(what!=null) Trace(what);
+            if (m.Msg==0x302 && Environment.GetEnvironmentVariable("SPEECH_ACCEPT_PASTE")=="0") {
+                Trace("PASTE_NOT_SUPPORTED");
+                m.Result=IntPtr.Zero;
+                return;
+            }
             base.WndProc(ref m);
         }
         protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e);Trace("TEXT_CHANGED"); }

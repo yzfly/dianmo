@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        feature: [wetype-native, wetype-old, wetype-ball]
+        feature: [wetype-copyonly]
     env:
       FEATURE: ${{ matrix.feature }}
       PYTHONUTF8: "1"
