@@ -55,3 +55,10 @@ jobs:
           name: synthetic-speech-windows
           path: ${{ runner.temp }}/speech-ui
           retention-days: 3
+      - name: Captured key waveforms
+        if: always() && matrix.feature == 'sound'
+        uses: actions/upload-artifact@v4
+        with:
+          name: measured-key-sounds
+          path: ${{ runner.temp }}/sound-waves
+          retention-days: 3

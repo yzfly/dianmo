@@ -214,35 +214,42 @@ def sound():
         return np.concatenate(captured,axis=0)[:,0].astype(float)
     templates={}
     for style in ["crisp","soft"]:
-        rate,data=wavfile.read(f"crates/dianmo/res/sounds/{style}_char.wav")
-        templates[style]=signal.resample_poly(data.astype(float)/32768,48000,rate)
+        for kind in ["char","func"]:
+            rate,data=wavfile.read(f"crates/dianmo/res/sounds/{style}_{kind}.wav")
+            templates[style+"_"+kind]=signal.resample_poly(data.astype(float)/32768,48000,rate)
     reference=float(np.abs(capture(lambda:None,tone=True)).max())
     print("Reference tone via virtual microphone",reference,flush=True)
     assert reference>.02,"Virtual cable reference tone missing"
     peaks={}
-    for on,style,vol in [(False,"crisp","high"),(True,"crisp","low"),(True,"crisp","medium"),(True,"crisp","high"),(True,"soft","high")]:
+    failures=[]
+    measured=Path(os.environ["RUNNER_TEMP"],"sound-waves")
+    measured.mkdir(exist_ok=True)
+    for on,style,vol,kind in [(False,"crisp","high","char"),(True,"crisp","low","char"),(True,"crisp","medium","char"),(True,"crisp","high","char"),(True,"soft","high","char"),(True,"crisp","high","func"),(True,"soft","high","func")]:
         mark=len(log())
         win,km=startup(f"key_sound={str(on).lower()}\nkey_sound_volume={vol}\nkey_sound_style={style}\n")
         try:
-            x,y=location(km,"a")
+            x,y=location(km,"a" if kind=="char" else "backspace")
             time.sleep(.6)
             def clicks():
                 time.sleep(.35)
                 for i in range(3): tapxy(win,x,y)
             raw=capture(clicks)[24000:]
+            wavfile.write(str(measured/f"{on}-{style}-{vol}-{kind}.wav"),48000,(raw*32767).astype(np.int16))
             print("App trace",log()[mark:][-4200:],flush=True)
             peak=float(np.abs(raw).max()); scores={}
             for name,ref in templates.items():
                 cross=signal.correlate(raw,ref,mode="valid",method="fft")
                 at_peak=int(np.argmax(cross)); clip=raw[at_peak:at_peak+len(ref)]
                 scores[name]=round(float(cross[at_peak]/max(1e-20,np.linalg.norm(clip)*np.linalg.norm(ref))),4)
-            print(f"Measured enabled={on} style={style} volume={vol} peak={peak:.6f} acoustic correlations={scores}",flush=True)
+            print(f"Measured enabled={on} style={style} volume={vol} key={kind} peak={peak:.6f} acoustic correlations={scores}",flush=True)
             if on:
-                assert peak>.0001 and scores[style]>.65 and scores[style]>scores['soft' if style=='crisp' else 'crisp']+.12,(peak,scores)
-                peaks[style,vol]=peak
-            else: assert peak < .0001,peak
+                expected=style+"_"+kind
+                if peak<=.0001 or scores[expected]<=.65 or max(scores,key=scores.get)!=expected: failures.append((expected,scores,peak))
+                if kind=="char": peaks[style,vol]=peak
+            elif peak>=.0001: failures.append(("disabled",peak))
         finally:
             subprocess.run([str(exe),"--quit","--instance",instance],timeout=15);dm.wait(timeout=15)
+    assert not failures,failures
     low,mid,high=(peaks["crisp",v] for v in ("low","medium","high"))
     print("Relative output amplitudes",low/high,mid/high,1.0,flush=True)
     assert .26<low/high<.34 and .54<mid/high<.66
