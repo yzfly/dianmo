@@ -48,6 +48,7 @@ try {
             param($sender, $eventArgs)
             if ($eventArgs.Control -and $eventArgs.KeyCode -eq 'C') {
                 [Windows.Forms.Clipboard]::SetText($sender.Text)
+                $sender.Tag = $true
                 $eventArgs.SuppressKeyPress = $true
             }
         })
@@ -65,7 +66,8 @@ try {
         [Test.ClipboardKeys]::keybd_event(0x43, 0, 0, 0)
         [Test.ClipboardKeys]::keybd_event(0x43, 0, 2, 0)
         [Test.ClipboardKeys]::keybd_event(0x11, 0, 2, 0)
-        WaitFor { [Windows.Forms.Clipboard]::GetText() -eq $field.Text } "$name copy" | Out-Null
+        WaitFor { $field.Tag } "$name copy" | Out-Null
+        if ([Windows.Forms.Clipboard]::GetText() -ne $field.Text) { throw "Clipboard did not contain the $name sample" }
         Pump 400
     }
     $form.Hide()
