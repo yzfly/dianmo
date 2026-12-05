@@ -1,0 +1,39 @@
+name: Windows settings click coverage
+on:
+  push:
+    branches: [check/setting-029]
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+jobs:
+  settings:
+    strategy:
+      fail-fast: false
+      matrix:
+        page: [general, keyboard, input, fuzzy, dictionary, voice, clipboard, about, onboarding, privacy, admin, updates, appearance]
+    runs-on: windows-11-arm
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47466974473
+          name: installer-arm64
+          path: installer
+      - name: Click settings on private input desktop
+        env:
+          TEST_PAGE: ${{ matrix.page }}
+          PYTHONUTF8: 1
+          PYTHONIOENCODING: utf-8
+        run: |
+          python scripts/release/test-desktop.py (Get-Command pwsh).Source scripts/release/click-settings.ps1
+          if ($LASTEXITCODE) { throw "Settings clicks failed ($LASTEXITCODE)" }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: settings-${{ matrix.page }}
+          path: settings-results/
