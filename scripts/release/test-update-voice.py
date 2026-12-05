@@ -186,8 +186,19 @@ def sound():
     for style in ["crisp","soft"]:
         rate,data=wavfile.read(f"crates/dianmo/res/sounds/{style}_char.wav")
         templates[style]=signal.resample_poly(data.astype(float)/32768,48000,rate)
+    print("Default render",speaker.name,speaker.id,"loopback",mic.name,mic.id,flush=True)
+    calibration=profile/"calibration.wav"
+    t=np.arange(96000)/48000
+    tone=(np.sin(t*2*np.pi*440)*6400).astype(np.int16)
+    wavfile.write(str(calibration),48000,np.column_stack((tone,tone)))
+    with mic.recorder(samplerate=48000,channels=2) as rec:
+        winsound.PlaySound(str(calibration),winsound.SND_FILENAME|winsound.SND_ASYNC)
+        calibration_audio=rec.record(numframes=72000)
+        print("Reference tone loopback channels",np.abs(calibration_audio).max(axis=0),flush=True)
+        winsound.PlaySound(None,0)
     peaks={}
     for on,style,vol in [(False,"crisp","high"),(True,"crisp","low"),(True,"crisp","medium"),(True,"crisp","high"),(True,"soft","high")]:
+        mark=len(log())
         win,km=startup(f"key_sound={str(on).lower()}\nkey_sound_volume={vol}\nkey_sound_style={style}\n")
         try:
             x,y=location(km,"a")
@@ -201,6 +212,7 @@ def sound():
                 raw=rec.record(numframes=120000)[:,0].astype(float)
                 action.result(timeout=5)
                 winsound.PlaySound(None,0)
+            print("App trace",log()[mark:][-4200:],flush=True)
             peak=float(np.abs(raw).max()); scores={}
             for name,ref in templates.items():
                 cross=signal.correlate(raw,ref,mode="valid",method="fft")
