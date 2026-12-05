@@ -1,7 +1,7 @@
 name: Interactive installer and uninstaller
 on:
   push:
-    branches: [check/interactive-lifecycle-027]
+    branches: [check/public-update-029]
 permissions:
   contents: read
   actions: read
@@ -17,7 +17,7 @@ jobs:
         shell: pwsh
         run: |
           $p="$env:RUNNER_TEMP/old-setup.exe"
-          Invoke-WebRequest https://github.com/yzfly/dianmo/releases/download/v0.2.7/DianmoSetup-0.2.7.exe -OutFile $p
+          Invoke-WebRequest https://github.com/yzfly/dianmo/releases/download/v0.2.8/DianmoSetup-0.2.8.exe -OutFile $p
           if ((Start-Process $p -ArgumentList '/S /NORUN --instance Audit' -Wait -PassThru).ExitCode) {throw 'Install failed'}
           python -X utf8 scripts/release/public-update.py
           exit $LASTEXITCODE

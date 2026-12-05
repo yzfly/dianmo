@@ -123,10 +123,10 @@ def update():
     def version():
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER,r"Software\Microsoft\Windows\CurrentVersion\Uninstall\DianmoAudit") as key:
             return winreg.QueryValueEx(key,"DisplayVersion")[0]
-    wait(lambda:version()=="0.2.8","installed new release",60)
-    wait(lambda:"start 0.2.8 " in log(),"0.2.8 restarted",60)
+    wait(lambda:version()=="0.2.9","installed new release",60)
+    wait(lambda:"start 0.2.9 " in log(),"0.2.9 restarted",60)
     assert "fuzzy=z-zh" in read(ini_path)
-    print("PASS clicked Check for updates and Update now, old process quit, installed v0.2.8 and retained personal settings",flush=True)
+    print("PASS clicked Check for updates and Update now, old process quit, installed v0.2.9 and retained personal settings",flush=True)
 
 
 set_dpi(-4)
