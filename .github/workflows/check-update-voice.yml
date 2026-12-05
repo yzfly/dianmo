@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        feature: [update, voice]
+        feature: [update, voice, sound]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -21,6 +21,12 @@ jobs:
           FEATURE: ${{ matrix.feature }}
           PYTHONUTF8: "1"
         run: |
+          if ($env:FEATURE -eq 'sound') {
+            Start-Service AudioEndpointBuilder,Audiosrv
+            Get-PnpDevice -PresentOnly -Class AudioEndpoint -ErrorAction SilentlyContinue | Select FriendlyName,Status | Format-Table
+            python -m pip -q install SoundCard numpy
+            if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          }
           $v=if ($env:FEATURE -eq 'update') {'0.2.6'} else {'0.2.7'}
           $setup="$env:RUNNER_TEMP/testinstall.exe"
           Invoke-WebRequest "https://github.com/yzfly/dianmo/releases/download/v$v/DianmoSetup-$v.exe" -OutFile $setup

@@ -151,6 +151,40 @@ def voice():
         finally:
             subprocess.run([str(exe),"--quit","--instance",instance],timeout=15)
             dm.wait(timeout=15)
+def sound():
+    import soundcard as sc
+    import numpy as np
+    import threading
+    global dm
+    speakers=sc.all_speakers()
+    print("Render endpoints", [s.name for s in speakers], flush=True)
+    if not speakers:
+        print("BLOCKED: no Windows render endpoint for loopback verification",flush=True)
+        return
+    mic=sc.get_microphone(sc.default_speaker().id,include_loopback=True)
+    assert mic.isloopback, "use output loopback only"
+    km=profile/"keys.txt"
+    for on in (False, True):
+        km.unlink(missing_ok=True)
+        ini_path.write_text(f"onboarded=true\nauto_update=false\nkey_sound={str(on).lower()}\nkey_sound_volume=high\n")
+        dm=subprocess.Popen([str(exe),"--no-elevate","--instance",instance],env={**os.environ,"DIANMO_NO":"onboarding,focus","DIANMO_KEYMAP":str(km)})
+        try:
+            win=wait(lambda:window("DianmoKeyboard"),"keyboard")
+            def point():
+                return next((tuple(map(float,r[1:])) for l in read(km).splitlines() if len(r:=l.split())==3 and r[0]=="a"),None)
+            x,y=wait(point,"letter a")
+            peak=[]
+            def capture():
+                with mic.recorder(samplerate=48000) as rec:
+                    raw=rec.record(numframes=144000)
+                    peak.append(float(np.abs(raw).max()))
+            worker=threading.Thread(target=capture); worker.start(); time.sleep(.35)
+            for i in range(5): tapxy(win,x,y)
+            worker.join(10)
+            assert peak and (peak[0]>0.0001)==on,(on,peak)
+            print("PASS keyboard click sound enabled=",on,"loopback peak=",peak[0],flush=True)
+        finally:
+            subprocess.run([str(exe),"--quit","--instance",instance],timeout=15);dm.wait(timeout=15)
 if __name__=="__main__":
     profile.mkdir(exist_ok=True)
-    (update if os.environ["FEATURE"]=="update" else voice)()
+    {"update":update,"voice":voice,"sound":sound}[os.environ["FEATURE"]]()
