@@ -65,18 +65,30 @@ try {
     $button = WaitFor {
         Get-Content $env:DIANMO_KEYMAP -ErrorAction SilentlyContinue | Where-Object { $_ -match '^clipboard ' }
     } 'clipboard button'
-    $null, $x, $y = $button.Split(' ')
-    $bounds = [T+RECT]::new()
-    [T]::GetWindowRect($hwnd, [ref]$bounds) | Out-Null
-    $scale = [T]::GetDpiForWindow($hwnd) / 96
-    [T]::Click($bounds.left + [double]$x * $scale, $bounds.top + [double]$y * $scale)
+    function ClickKey([string]$row) {
+        $null, $x, $y = $row.Split(' ')
+        $bounds = [T+RECT]::new()
+        [T]::GetWindowRect($hwnd, [ref]$bounds) | Out-Null
+        $scale = [T]::GetDpiForWindow($hwnd) / 96
+        [T]::Click($bounds.left + [double]$x * $scale, $bounds.top + [double]$y * $scale)
+    }
+    ClickKey $button
     Pump 200
     # Opening settings makes Dianmo emit a fresh hit map for the visible clipboard panel.
     Start-Process $Exe -ArgumentList "--settings --no-elevate --instance $instance" -Wait
     WaitFor { Select-String '^clearclips |^clip0 ' $env:DIANMO_KEYMAP } 'clipboard panel' | Out-Null
     $cards = @(Select-String '^clip\d+ ' $env:DIANMO_KEYMAP)
     if ($cards.Count -ne 1) { throw "Expected one clipboard history entry after normal and password copies, got $($cards.Count)" }
-    Write-Output 'PASS: only one clipboard history entry after copying from both fields'
+    [T]::PostMessage([T]::FindOf('DianmoAppWindow', $dm.Id), 0x10, 0, 0) | Out-Null
+    $form.Show()
+    $form.Activate()
+    $normal = $form.Controls['normal']
+    $normal.Clear()
+    $normal.Focus() | Out-Null
+    Pump 300
+    ClickKey $cards[0].Line
+    WaitFor { $normal.Text -eq 'Synthetic normal' } 'ordinary sample pasted from the sole history entry' | Out-Null
+    Write-Output 'PASS: the only entry in Dianmo history pasted the ordinary sample'
 } finally {
     $form.Dispose()
     if ($dm -and !$dm.HasExited) { $dm.Kill(); $dm.WaitForExit() }
