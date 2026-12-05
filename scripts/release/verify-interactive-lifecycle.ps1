@@ -9,7 +9,13 @@ public static class Dialog {
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent,IntPtr after,string cls,string text);
  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out int pid);
  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
- public static IntPtr ForButton(int process,int id) { IntPtr h=IntPtr.Zero; while((h=FindWindowEx(IntPtr.Zero,h,"#32770",null))!=IntPtr.Zero){int pid;GetWindowThreadProcessId(h,out pid);var b=GetDlgItem(h,id);if(pid==process && IsWindowVisible(h) && b!=IntPtr.Zero && IsWindowVisible(b))return h;}return IntPtr.Zero;}
+ [DllImport("user32.dll")] static extern int GetDlgCtrlID(IntPtr h);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h,System.Text.StringBuilder s,int n);
+ public static IntPtr Button(IntPtr h,int id) { var b=GetDlgItem(h,id); if(b!=IntPtr.Zero && IsWindowVisible(b))return b;
+   if(id!=1)return IntPtr.Zero;
+   IntPtr ch=IntPtr.Zero; while((ch=FindWindowEx(h,ch,"Button",null))!=IntPtr.Zero){var s=new System.Text.StringBuilder(50);GetWindowText(ch,s,50);if(IsWindowVisible(ch) && (s.ToString()=="OK" || s.ToString()=="确定"))return ch;}return IntPtr.Zero; }
+ public static string Inventory(int process) {var a=new System.Text.StringBuilder();IntPtr h=IntPtr.Zero;while((h=FindWindowEx(IntPtr.Zero,h,"#32770",null))!=IntPtr.Zero){int pid;GetWindowThreadProcessId(h,out pid);if(pid!=process)continue; a.AppendFormat(" dialog {0} visible={1}",h,IsWindowVisible(h));IntPtr b=IntPtr.Zero;while((b=FindWindowEx(h,b,"Button",null))!=IntPtr.Zero){var s=new System.Text.StringBuilder(80); GetWindowText(b,s,80);a.AppendFormat(" button={0}/{1}/{2}",GetDlgCtrlID(b),s,IsWindowVisible(b));}}return a.ToString();}
+ public static IntPtr ForButton(int process,int id) { IntPtr h=IntPtr.Zero; while((h=FindWindowEx(IntPtr.Zero,h,"#32770",null))!=IntPtr.Zero){int pid;GetWindowThreadProcessId(h,out pid);var b=Button(h,id);if(pid==process && IsWindowVisible(h) && b!=IntPtr.Zero && IsWindowVisible(b))return h;}return IntPtr.Zero;}
  [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr parent,int id);
  [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Point point);
  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
@@ -21,17 +27,22 @@ function Wait-Read($Body,$Label) {
   throw "Timed out waiting for $Label"
 }
 function Press($Process,$Id) {
+  $iteration=@{n=0}
   $button=Wait-Read {
+    $iteration.n++
+    if ($iteration.n % 35 -eq 0) { Write-Host ([Dialog]::Inventory($Process.Id)) }
     $dialog=[Dialog]::ForButton($Process.Id,$Id)
     if ($dialog -eq [IntPtr]::Zero) {return}
-    $b=[Dialog]::GetDlgItem($dialog,$Id)
+    $b=[Dialog]::Button($dialog,$Id)
     if ($b -eq [IntPtr]::Zero) {return}
     [Dialog]::SetForegroundWindow($dialog)|Out-Null
     $r=New-Object T+RECT
     [void][T]::GetWindowRect($b,[ref]$r)
     $pt=New-Object Dialog+Point
     $pt.x=[int](($r.left+$r.right)/2); $pt.y=[int](($r.top+$r.bottom)/2)
-    if ([Dialog]::WindowFromPoint($pt) -eq $b) {return $pt}
+    $hit=[Dialog]::WindowFromPoint($pt)
+    if ($iteration.n % 35 -eq 0) {Write-Host "center $($pt.x),$($pt.y) hit=$hit wanted=$b"}
+    if ($hit -eq $b) {return $pt}
   } "uninstaller dialog button id=$Id for PID $($Process.Id)"
   [T]::Click($button.x,$button.y)
   Write-Host "Clicked installer dialog button id=$Id"
