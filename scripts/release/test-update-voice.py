@@ -279,16 +279,29 @@ def wetype():
             return True
         enum(row,0)
         print(name,titles,flush=True)
-    target=subprocess.Popen(["notepad.exe"])
-    top=wait(lambda:find("Notepad",None),"notepad")
-    edit=wait(lambda:child(top,0,"Edit",None),"notepad edit")
+    targetdir=Path(os.environ["RUNNER_TEMP"],"speech-ui")
+    targetdir.mkdir(exist_ok=True)
+    eventfile=targetdir/"target-events.txt"
+    target=subprocess.Popen([str(targetdir.parent/"SpeechTarget.exe")],env={**os.environ,"SPEECH_EVENTS":str(eventfile)})
+    top=wait(lambda:find(None,"Dianmo disposable speech"),"fixture parent")
+    def edit_child():
+        matches=[]
+        @CALL
+        def row(h,_):
+            name=c.create_unicode_buffer(150);get_class(h,name,150)
+            if "EDIT" in name.value.upper(): matches.append(h)
+            return True
+        enum_children(top,row,0)
+        return next(iter(matches),0)
+    edit=wait(edit_child,"fixture edit")
     def contents():
         buf=c.create_unicode_buffer(4096); send(edit,0x0D,4096,c.addressof(buf));return buf.value
     rate,data=wavfile.read("scripts/release/spoken.wav")
     data=np.repeat((data.astype(np.float32)/32768)[:,None],2,axis=1)
     mark=len(log())
     import pyperclip
-    ball=os.environ["FEATURE"]=="wetype-ball"
+    ball=os.environ["FEATURE"] in ("wetype-ball","wetype-old")
+    native=os.environ["FEATURE"]=="wetype-native"
     sentinel="Dianmo synthetic previous clipboard entry 2513"
     pyperclip.copy(sentinel)
     seq=api("GetClipboardSequenceNumber",w.DWORD)
@@ -300,6 +313,10 @@ def wetype():
         p=w.POINT(90,100);client_to_screen(edit,c.byref(p));cursor(p.x,p.y);mouse(2,0,0,0,0);mouse(4,0,0,0,0);time.sleep(.4)
         assert not contents(),repr(contents())
         def click_mic():
+            if native:
+                for code in (0xA2,0x5B,0xA0): kb(code,0,0,0)
+                for code in (0xA0,0x5B,0xA2): kb(code,0,2,0)
+                return
             p=w.POINT(round(x*get_dpi(win)/96),round(y*get_dpi(win)/96));client_to_screen(win,c.byref(p))
             assert root(at(p),2)==win,(p.x,p.y,at(p))
             cursor(p.x,p.y);mouse(2,0,0,0,0);time.sleep(.06);mouse(4,0,0,0,0)
@@ -316,11 +333,14 @@ def wetype():
         text=contents()
         print("Typed target text:",repr(text),"Voice trace:",log()[mark:][-5000:],flush=True)
         print("Clipboard after speech",repr(pyperclip.paste()),"sequence before/after",initial_seq,seq(),flush=True)
-        assert pyperclip.paste()==sentinel,"Previous clipboard entry lost"
-        assert "你好" in text and "天气" in text,repr(text)
+        print("Native edit events",eventfile.read_text(encoding="utf-8-sig"),flush=True)
+        if not native: assert pyperclip.paste()==sentinel,"Previous clipboard entry lost"
+        normalized="".join(ch for ch in text if ch not in "，。,.！! 　")
+        assert normalized=="你好今天天气很好",repr(text)
+
     finally:
         target.terminate()
         subprocess.run([str(exe),"--quit","--instance",instance],timeout=15);dm.wait(timeout=15)
 if __name__=="__main__":
     profile.mkdir(exist_ok=True)
-    {"update":update,"voice":voice,"sound":sound,"wetype":wetype,"wetype-ball":wetype}[os.environ["FEATURE"]]()
+    {"update":update,"voice":voice,"sound":sound,"wetype":wetype,"wetype-ball":wetype,"wetype-old":wetype,"wetype-native":wetype}[os.environ["FEATURE"]]()
