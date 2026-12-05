@@ -395,11 +395,13 @@ def upgrade():
     subprocess.run([exe,"--quit","--instance",instance],check=True,timeout=12)
 def appearance():
     def color():
-        dc=api("GetDC",w.HDC,w.HWND)(sw)
+        dc=api("GetDC",w.HDC,w.HWND)(None)
+        pt=w.POINT(12,13); client_to_screen(sw,c.byref(pt))
+        assert root(at(pt),2)==sw
         gdi=c.WinDLL("gdi32")
         px=gdi.GetPixel;px.argtypes=[w.HDC,c.c_int,c.c_int];px.restype=w.DWORD
-        sample=px(dc,12,13)
-        api("ReleaseDC",c.c_int,w.HWND,w.HDC)(sw,dc)
+        sample=px(dc,pt.x,pt.y)
+        api("ReleaseDC",c.c_int,w.HWND,w.HDC)(None,dc)
         return sample
     cfg("theme/浅色","SetTheme(Light)","theme","light")
     time.sleep(.25);light=color()
