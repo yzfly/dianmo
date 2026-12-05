@@ -89,6 +89,12 @@ jobs:
         if: matrix.arch == 'arm64'
         shell: pwsh
         run: ./scripts/release/verify-tablet-taskbar.ps1 (Resolve-Path dist/dianmo.exe).Path
+      - name: Copy from normal and password fields with automatic display off
+        if: matrix.arch == 'arm64'
+        shell: pwsh
+        run: |
+          python ./scripts/release/test-desktop.py (Get-Command pwsh).Source ./scripts/release/verify-clipboard-privacy.ps1 -Exe (Resolve-Path dist/dianmo.exe).Path
+          if ($LASTEXITCODE) { throw "Clipboard privacy verification failed ($LASTEXITCODE)" }
       - uses: actions/upload-artifact@v7
         with:
           name: installer-${{ matrix.arch }}
