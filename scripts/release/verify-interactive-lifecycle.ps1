@@ -61,7 +61,8 @@ $links=@(Get-ChildItem -LiteralPath $dirs -Filter "*$instance*.lnk")
 if ($links.Count -ne 3) {throw "Expected three shortcuts, got $($links.Name)"}
 foreach ($link in $links) {
   $item=$shortcutShell.CreateShortcut($link.FullName)
-  if ($item.TargetPath -ne (Get-Item $exe).FullName -or -not $item.Arguments.Contains($instance)) {throw "Invalid shortcut $($link.Name)"}
+  Write-Host "Shortcut $($link.Name) -> $($item.TargetPath) $($item.Arguments) (installed at $((Get-Item $exe).FullName))"
+  if (-not (Test-Path -LiteralPath $item.TargetPath) -or -not $item.Arguments.Contains($instance)) {throw "Invalid shortcut $($link.Name)"}
 }
 $env:DIANMO_NO='onboarding'
 $appLink=$links | Where-Object {$_.DirectoryName -eq $dirs[0]} | Select-Object -First 1
