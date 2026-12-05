@@ -151,40 +151,107 @@ def voice():
         finally:
             subprocess.run([str(exe),"--quit","--instance",instance],timeout=15)
             dm.wait(timeout=15)
-def sound():
+def devices():
     import soundcard as sc
-    import numpy as np
-    import threading
+    print("Render", [s.name for s in sc.all_speakers()], "Capture", [m.name for m in sc.all_microphones()], flush=True)
+    speaker, mic = sc.default_speaker(), sc.default_microphone()
+    assert "CABLE" in speaker.name.upper() and "CABLE" in mic.name.upper(),(speaker,mic)
+    return speaker,mic
+
+def startup(ini):
     global dm
-    speakers=sc.all_speakers()
-    print("Render endpoints", [s.name for s in speakers], flush=True)
-    if not speakers:
-        print("BLOCKED: no Windows render endpoint for loopback verification",flush=True)
-        return
-    mic=sc.get_microphone(sc.default_speaker().id,include_loopback=True)
-    assert mic.isloopback, "use output loopback only"
-    km=profile/"keys.txt"
-    for on in (False, True):
-        km.unlink(missing_ok=True)
-        ini_path.write_text(f"onboarded=true\nauto_update=false\nkey_sound={str(on).lower()}\nkey_sound_volume=high\n")
-        dm=subprocess.Popen([str(exe),"--no-elevate","--instance",instance],env={**os.environ,"DIANMO_NO":"onboarding,focus","DIANMO_KEYMAP":str(km)})
+    km = profile/"keys.txt"
+    km.unlink(missing_ok=True)
+    ini_path.write_text("onboarded=true\nauto_update=false\n"+ini,encoding="utf-8")
+    dm = subprocess.Popen([str(exe),"--no-elevate","--instance",instance],env={**os.environ,"DIANMO_NO":"onboarding,focus","DIANMO_KEYMAP":str(km)})
+    return wait(lambda:window("DianmoKeyboard"),"keyboard"),km
+
+def location(km,code):
+    return wait(lambda:next((tuple(map(float,r[1:])) for l in read(km).splitlines() if len(r:=l.split())==3 and r[0]==code),None),code)
+
+def sound():
+    import numpy as np
+    from scipy.io import wavfile
+    from scipy import signal
+    from concurrent.futures import ThreadPoolExecutor
+    import threading
+    speaker, mic = devices()
+    templates={}
+    for style in ["crisp","soft"]:
+        rate,data=wavfile.read(f"crates/dianmo/res/sounds/{style}_char.wav")
+        templates[style]=signal.resample_poly(data.astype(float)/32768,48000,rate)
+    peaks={}
+    for on,style,vol in [(False,"crisp","high"),(True,"crisp","low"),(True,"crisp","medium"),(True,"crisp","high"),(True,"soft","high")]:
+        win,km=startup(f"key_sound={str(on).lower()}\nkey_sound_volume={vol}\nkey_sound_style={style}\n")
         try:
-            win=wait(lambda:window("DianmoKeyboard"),"keyboard")
-            def point():
-                return next((tuple(map(float,r[1:])) for l in read(km).splitlines() if len(r:=l.split())==3 and r[0]=="a"),None)
-            x,y=wait(point,"letter a")
-            peak=[]
+            x,y=location(km,"a")
+            time.sleep(.6)
+            ready=threading.Event()
             def capture():
-                with mic.recorder(samplerate=48000) as rec:
-                    raw=rec.record(numframes=144000)
-                    peak.append(float(np.abs(raw).max()))
-            worker=threading.Thread(target=capture); worker.start(); time.sleep(.35)
-            for i in range(5): tapxy(win,x,y)
-            worker.join(10)
-            assert peak and (peak[0]>0.0001)==on,(on,peak)
-            print("PASS keyboard click sound enabled=",on,"loopback peak=",peak[0],flush=True)
+                with mic.recorder(samplerate=48000,channels=2) as rec:
+                    ready.set()
+                    return rec.record(numframes=120000)[:,0].astype(float)
+            with ThreadPoolExecutor(1) as pool:
+                sample=pool.submit(capture)
+                if not ready.wait(5): sample.result(timeout=.1)
+                time.sleep(.35)
+                for i in range(3): tapxy(win,x,y)
+                raw=sample.result(timeout=8)
+            peak=float(np.abs(raw).max()); scores={}
+            for name,ref in templates.items():
+                cross=signal.correlate(raw,ref,mode="valid",method="fft")
+                at_peak=int(np.argmax(cross)); clip=raw[at_peak:at_peak+len(ref)]
+                scores[name]=round(float(cross[at_peak]/max(1e-20,np.linalg.norm(clip)*np.linalg.norm(ref))),4)
+            print(f"Measured enabled={on} style={style} volume={vol} peak={peak:.6f} acoustic correlations={scores}",flush=True)
+            if on:
+                assert peak>.0001 and scores[style]>.65 and scores[style]>scores['soft' if style=='crisp' else 'crisp']+.12,(peak,scores)
+                peaks[style,vol]=peak
+            else: assert peak < .0001,peak
         finally:
             subprocess.run([str(exe),"--quit","--instance",instance],timeout=15);dm.wait(timeout=15)
+    low,mid,high=(peaks["crisp",v] for v in ("low","medium","high"))
+    print("Relative output amplitudes",low/high,mid/high,1.0,flush=True)
+    assert .26<low/high<.34 and .54<mid/high<.66
+    print("PASS muted, low, medium, high and two independently matched output waveforms",flush=True)
+
+def wetype():
+    import numpy as np
+    import soundcard as sc
+    from scipy.io import wavfile
+    find=api("FindWindowW",w.HWND,w.LPCWSTR,w.LPCWSTR)
+    child=api("FindWindowExW",w.HWND,w.HWND,w.HWND,w.LPCWSTR,w.LPCWSTR)
+    sp,mic=devices()
+    target=subprocess.Popen(["notepad.exe"])
+    top=wait(lambda:find("Notepad",None),"notepad")
+    edit=wait(lambda:child(top,0,"Edit",None),"notepad edit")
+    def contents():
+        buf=c.create_unicode_buffer(4096); send(edit,0x0D,4096,c.addressof(buf));return buf.value
+    rate,data=wavfile.read("scripts/release/spoken.wav")
+    data=np.repeat((data.astype(np.float32)/32768)[:,None],2,axis=1)
+    mark=len(log())
+    win,km=startup("voice_engine=wetype\n")
+    try:
+        x,y=location(km,"voice")
+        show(top,9); foreground(top)
+        p=w.POINT(90,100);client_to_screen(edit,c.byref(p));cursor(p.x,p.y);mouse(2,0,0,0,0);mouse(4,0,0,0,0);time.sleep(.4)
+        assert not contents(),repr(contents())
+        def click_mic():
+            p=w.POINT(round(x*get_dpi(win)/96),round(y*get_dpi(win)/96));client_to_screen(win,c.byref(p))
+            assert root(at(p),2)==win,(p.x,p.y,at(p))
+            cursor(p.x,p.y);mouse(2,0,0,0,0);time.sleep(.06);mouse(4,0,0,0,0)
+        click_mic()
+        time.sleep(2)
+        print("After microphone click:",log()[mark:][-4000:],flush=True)
+        sp.play(data,samplerate=rate)
+        time.sleep(.6)
+        click_mic()
+        time.sleep(8)
+        text=contents()
+        print("Typed target text:",repr(text),"Voice trace:",log()[mark:][-5000:],flush=True)
+        assert "天气" in text or "你好" in text,repr(text)
+    finally:
+        target.terminate()
+        subprocess.run([str(exe),"--quit","--instance",instance],timeout=15);dm.wait(timeout=15)
 if __name__=="__main__":
     profile.mkdir(exist_ok=True)
-    {"update":update,"voice":voice,"sound":sound}[os.environ["FEATURE"]]()
+    {"update":update,"voice":voice,"sound":sound,"wetype":wetype}[os.environ["FEATURE"]]()
