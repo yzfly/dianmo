@@ -282,8 +282,15 @@ def wetype():
     targetdir=Path(os.environ["RUNNER_TEMP"],"speech-ui")
     targetdir.mkdir(exist_ok=True)
     eventfile=targetdir/"target-events.txt"
-    target=subprocess.Popen([str(targetdir.parent/"SpeechTarget.exe")],env={**os.environ,"SPEECH_EVENTS":str(eventfile),"SPEECH_ACCEPT_PASTE":"0" if os.environ["FEATURE"]=="wetype-copyonly" else "1"})
-    top=wait(lambda:find(None,"Dianmo disposable speech"),"fixture parent")
+    original=os.environ["FEATURE"]=="wetype-notepad"
+    interrupt=os.environ["FEATURE"]=="wetype-interrupt"
+    other=subprocess.Popen(["notepad.exe"]) if interrupt else None
+    if other:
+        aux=wait(lambda:find("Notepad",None),"second editor")
+        aux_edit=wait(lambda:child(aux,0,"Edit",None),"second editor input")
+        show(aux,6)
+    target=subprocess.Popen(["notepad.exe"] if original else [str(targetdir.parent/"SpeechTarget.exe")],env={**os.environ,"SPEECH_EVENTS":str(eventfile),"SPEECH_DISABLE_IME":"1" if interrupt else "0","SPEECH_ACCEPT_PASTE":"0" if os.environ["FEATURE"]=="wetype-copyonly" else "1"})
+    top=wait(lambda:find("Notepad",None) if original else find(None,"Dianmo disposable speech"),"target parent")
     def edit_child():
         matches=[]
         @CALL
@@ -300,7 +307,7 @@ def wetype():
     data=np.repeat((data.astype(np.float32)/32768)[:,None],2,axis=1)
     mark=len(log())
     import pyperclip
-    ball=os.environ["FEATURE"] in ("wetype-ball","wetype-old","wetype-copyonly")
+    ball=os.environ["FEATURE"] in ("wetype-ball","wetype-old","wetype-copyonly","wetype-notepad","wetype-interrupt")
     native=os.environ["FEATURE"]=="wetype-native"
     sentinel="Dianmo synthetic previous clipboard entry 2513"
     pyperclip.copy(sentinel)
@@ -330,12 +337,27 @@ def wetype():
         sp.play(data,samplerate=rate)
         time.sleep(.6)
         click_mic()
+        if interrupt:
+            wait(lambda:seq()!=initial_seq and "天气" in pyperclip.paste(),"engine clipboard copy before user intervention",8)
+            changed=seq()
+            show(aux,9);pos(aux,-1,0,0,0,0,0x13);foreground(aux)
+            pt=w.POINT(30,30);client_to_screen(aux_edit,c.byref(pt))
+            cursor(pt.x,pt.y);mouse(2,0,0,0,0);mouse(4,0,0,0,0)
+            assert api("GetForegroundWindow",w.HWND)()==aux,"Second editor failed to take focus"
+            new_clipboard="Second independent synthetic clipboard value 7381"
+            pyperclip.copy(new_clipboard)
+            print("User moved focus and copied after recognized clipboard",changed,seq(),flush=True)
         time.sleep(8)
         snap("after")
         text=contents()
         print("Typed target text:",repr(text),"Voice trace:",log()[mark:][-5000:],flush=True)
         print("Clipboard after speech",repr(pyperclip.paste()),"sequence before/after",initial_seq,seq(),flush=True)
-        print("Native edit events",eventfile.read_text(encoding="utf-8-sig"),flush=True)
+        if not original: print("Native edit events",eventfile.read_text(encoding="utf-8-sig"),flush=True)
+        if interrupt:
+            buf=c.create_unicode_buffer(4096);send(aux_edit,0x0D,4096,c.addressof(buf))
+            print("Second editor actual text",repr(buf.value),flush=True)
+            assert buf.value=="" and pyperclip.paste()==new_clipboard,"New field or new clipboard was changed"
+            return
         if not native: assert pyperclip.paste()==sentinel,"Previous clipboard entry lost"
         if os.environ["FEATURE"]=="wetype-copyonly":
             assert "VK_PACKET_DOWN" in eventfile.read_text(encoding="utf-8-sig"),"Fallback never reached this input"
@@ -343,8 +365,9 @@ def wetype():
         assert normalized=="你好今天天气很好",repr(text)
 
     finally:
+        if other: other.terminate()
         target.terminate()
         subprocess.run([str(exe),"--quit","--instance",instance],timeout=15);dm.wait(timeout=15)
 if __name__=="__main__":
     profile.mkdir(exist_ok=True)
-    {"update":update,"voice":voice,"sound":sound,"wetype":wetype,"wetype-ball":wetype,"wetype-old":wetype,"wetype-native":wetype,"wetype-copyonly":wetype}[os.environ["FEATURE"]]()
+    {"update":update,"voice":voice,"sound":sound,"wetype":wetype,"wetype-ball":wetype,"wetype-old":wetype,"wetype-native":wetype,"wetype-copyonly":wetype,"wetype-notepad":wetype,"wetype-interrupt":wetype}[os.environ["FEATURE"]]()

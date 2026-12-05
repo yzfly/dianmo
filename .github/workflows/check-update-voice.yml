@@ -2,6 +2,7 @@ name: Virtual audio and third-party speech
 on:
   push:
     branches: [check/update-voice-027]
+    paths-ignore: [scripts/release/candidate.zip, scripts/release/candidate.sha256]
 permissions:
   contents: read
 jobs:
@@ -11,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        feature: [wetype-copyonly]
+        feature: [wetype, wetype-ball, wetype-old, wetype-copyonly, wetype-notepad, wetype-interrupt]
     env:
       FEATURE: ${{ matrix.feature }}
       PYTHONUTF8: "1"
@@ -48,7 +49,19 @@ jobs:
           $p="$env:RUNNER_TEMP/setup.exe"
           Invoke-WebRequest https://github.com/yzfly/dianmo/releases/download/v0.2.7/DianmoSetup-0.2.7.exe -OutFile $p
           if ((Start-Process $p -ArgumentList '/S /NORUN --instance Audit' -PassThru -Wait).ExitCode) {throw 'Setup failed'}
+          for ($i=0; $i -lt 50; $i++) {
+            git fetch -q origin check/update-voice-027
+            $ready=git ls-tree --name-only FETCH_HEAD scripts/release/candidate.sha256
+            if ($ready) {break}
+            Start-Sleep -Seconds 6
+          }
+          if (!$ready) {throw 'Release candidate not yet staged'}
+          git checkout FETCH_HEAD -- scripts/release/candidate.zip scripts/release/candidate.sha256
           Expand-Archive scripts/release/candidate.zip "$env:LOCALAPPDATA/Dianmo-Audit" -Force
+          $actual=(Get-FileHash "$env:LOCALAPPDATA/Dianmo-Audit/dianmo.exe").Hash
+          $expected=(Get-Content scripts/release/candidate.sha256 -Raw).Trim()
+          if ($actual -ne $expected) {throw 'Staged executable digest mismatch'}
+          Write-Output "Tested binary SHA256 $actual"
           if ($env:FEATURE.StartsWith('wetype')) {
             & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /target:winexe "/out:$env:RUNNER_TEMP/SpeechTarget.exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll (Resolve-Path scripts/release/SpeechTarget.cs).Path
             if ($LASTEXITCODE) {throw 'Compile fixture'}

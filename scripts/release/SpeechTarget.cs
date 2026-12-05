@@ -37,7 +37,7 @@ class Target : Form {
         form.Text="Dianmo disposable speech";
         form.SetBounds(90,50,700,350);
         var edit=new Input(){Multiline=true,Dock=DockStyle.Fill};
-        if (Environment.GetEnvironmentVariable("SPEECH_ACCEPT_PASTE")=="0") {
+        if (Environment.GetEnvironmentVariable("SPEECH_DISABLE_IME")=="1" || Environment.GetEnvironmentVariable("SPEECH_ACCEPT_PASTE")=="0") {
             form.ImeMode=ImeMode.Disable;
             edit.ImeMode=ImeMode.Disable;
         }
