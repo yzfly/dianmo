@@ -1,0 +1,84 @@
+# Run on a disposable Windows desktop with a complete Dianmo installation.
+param([Parameter(Mandatory)][string]$Exe)
+$ErrorActionPreference = 'Stop'
+. "$PSScriptRoot/../../crates/dianmo-win/tests/surface/touch.ps1"
+Add-Type -AssemblyName System.Windows.Forms
+function Pump([int]$milliseconds) {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        [Windows.Forms.Application]::DoEvents()
+        Start-Sleep -Milliseconds 25
+    } while ($timer.ElapsedMilliseconds -lt $milliseconds)
+}
+function WaitFor([scriptblock]$condition, [string]$description) {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $value = & $condition
+        if ($value) { return $value }
+        Pump 50
+    } while ($timer.Elapsed.TotalSeconds -lt 8)
+    throw "Timed out waiting for $description"
+}
+
+$instance = 'Privacy' + [Guid]::NewGuid().ToString('N')
+$profileDir = Join-Path $env:APPDATA "Dianmo-$instance"
+New-Item -ItemType Directory $profileDir | Out-Null
+$form = [Windows.Forms.Form]::new()
+try {
+    @('auto_show=false','clip_history=true','clip_skip_passwords=true','onboarded=true',
+      'auto_update=false','show_ball=false','appbar=false') | Set-Content "$profileDir/settings.ini"
+    $env:DIANMO_KEYMAP = "$profileDir/keymap.txt"
+    $dm = Start-Process $Exe -ArgumentList "--hidden --no-elevate --instance $instance" -PassThru
+    $hwnd = WaitFor { [T]::FindOf('DianmoKeyboard', $dm.Id).ToInt64() } 'keyboard window'
+
+    $form.Text = 'Clipboard privacy test'
+    foreach ($name in 'normal','password') {
+        $field = [Windows.Forms.TextBox]::new()
+        $field.Name = $name
+        $field.Text = "Synthetic $name"
+        $field.UseSystemPasswordChar = $name -eq 'password'
+        $field.Dock = 'Top'
+        # WinForms blocks native password copying. Simulate an app with its own copy handler.
+        $field.Add_KeyDown({
+            param($sender, $eventArgs)
+            if ($eventArgs.Control -and $eventArgs.KeyCode -eq 'C') {
+                [Windows.Forms.Clipboard]::SetText($sender.Text)
+                $eventArgs.SuppressKeyPress = $true
+            }
+        })
+        $form.Controls.Add($field)
+    }
+    $form.Show()
+    $form.Activate()
+    foreach ($name in 'normal','password') {
+        $field = $form.Controls[$name]
+        $point = $field.PointToScreen([Drawing.Point]::new(8, 8))
+        [T]::Click($point.X, $point.Y)
+        Pump 1000
+        if (!$field.Focused) { throw "$name field did not receive focus" }
+        [Windows.Forms.SendKeys]::SendWait('^c')
+        WaitFor { [Windows.Forms.Clipboard]::GetText() -eq $field.Text } "$name copy" | Out-Null
+        Pump 400
+    }
+    $form.Hide()
+    [T]::PostMessage($hwnd, 0x8001, 1, 0) | Out-Null # Show keyboard.
+    $button = WaitFor {
+        Get-Content $env:DIANMO_KEYMAP -ErrorAction SilentlyContinue | Where-Object { $_ -match '^clipboard ' }
+    } 'clipboard button'
+    $null, $x, $y = $button.Split(' ')
+    $bounds = [T+RECT]::new()
+    [T]::GetWindowRect($hwnd, [ref]$bounds) | Out-Null
+    $scale = [T]::GetDpiForWindow($hwnd) / 96
+    [T]::Click($bounds.left + [double]$x * $scale, $bounds.top + [double]$y * $scale)
+    Pump 200
+    # Opening settings makes Dianmo emit a fresh hit map for the visible clipboard panel.
+    Start-Process $Exe -ArgumentList "--settings --no-elevate --instance $instance" -Wait
+    WaitFor { Select-String '^clearclips |^clip0 ' $env:DIANMO_KEYMAP } 'clipboard panel' | Out-Null
+    $cards = @(Select-String '^clip\d+ ' $env:DIANMO_KEYMAP)
+    if ($cards.Count -ne 1) { throw "Expected one clipboard history entry after normal and password copies, got $($cards.Count)" }
+    Write-Output 'PASS: only one clipboard history entry after copying from both fields'
+} finally {
+    $form.Dispose()
+    if ($dm -and !$dm.HasExited) { $dm.Kill(); $dm.WaitForExit() }
+    Remove-Item $profileDir -Recurse -Force
+}
