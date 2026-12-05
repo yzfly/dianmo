@@ -113,7 +113,7 @@ Surface 横屏是 1440×960 DIP（13 英寸，1 DIP≈0.19mm）。手机布局�
 - **剪贴板历史**（`crates/dianmo/src/clipboard.rs`）：
   - 后台线程建一个 message-only 窗口，用 `AddClipboardFormatListener` 监听，`WM_CLIPBOARDUPDATE` 时读 `CF_UNICODETEXT`，经 `HostProxy::post` 交给界面线程；有事件才处理，空闲 CPU 仍为 0。
   - 内存里最多 30 条未固定的文本（同样的文字只留一条，挪到最前；超过 10 万字的不记）。固定的条目（最多 50 条）存到数据目录的 `clips.txt`（`%APPDATA%\Dianmo\clips.txt`，`--instance` 时在 `Dianmo-<名字>` 下），一行一条，`\` 和换行转义；以后可以选择加密。
-  - 不记录：带 `ExcludeClipboardContentFromMonitorProcessing` 的内容，`CanIncludeInClipboardHistory` 或 `CanUploadToCloudClipboard` 为 0 的内容（密码管理器）；密码框获得焦点期间的复制（靠焦点监听，所以要开着「点输入框时自动弹出」）；点墨自己写剪贴板引起的变化（按剪贴板序号区间跳过）。
+  - 不记录：带 `ExcludeClipboardContentFromMonitorProcessing` 的内容，`CanIncludeInClipboardHistory` 或 `CanUploadToCloudClipboard` 为 0 的内容（密码管理器）；密码框获得焦点期间的复制（开启「不记录密码框里的复制」后，关闭键盘自动弹出仍会监听焦点）；点墨自己写剪贴板引起的变化（按剪贴板序号区间跳过）。
   - 剪贴板面板（工具栏 / 编辑区 / 剪贴板栏的「剪贴板」）全屏显示卡片网格（固定的在前，带图钉），每张最多两行；点一下粘贴并回到键盘，长按出现「固定 / 取消固定」「删除」两个按钮，顶部有「返回」和「清空」（清掉未固定的）。
   - 点卡片粘贴时，默认用 Unicode `SendInput` 直接打出这段文字，不动系统剪贴板。超过 2000 字、或者**含换行**（打字会按回车，聊天软件里会直接发出去）时，走剪贴板：在监听线程里保存剪贴板现有的全部内存块格式 → 写入文字 → 发 Ctrl+V → 等 600ms 让应用读走 → 恢复原内容；剪贴板打不开时退回打字。
 
