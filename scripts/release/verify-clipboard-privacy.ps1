@@ -27,6 +27,7 @@ function WaitFor([scriptblock]$condition, [string]$description) {
 $instance = 'Privacy' + [Guid]::NewGuid().ToString('N')
 $profileDir = Join-Path $env:APPDATA "Dianmo-$instance"
 New-Item -ItemType Directory $profileDir | Out-Null
+$previousKeymap = $env:DIANMO_KEYMAP
 $form = [Windows.Forms.Form]::new()
 try {
     @('auto_show=false','clip_history=true','clip_skip_passwords=true','onboarded=true',
@@ -97,6 +98,7 @@ try {
     WaitFor { $normal.Text -eq 'Synthetic normal' } 'ordinary sample pasted from the sole history entry' | Out-Null
     Write-Output 'PASS: the only entry in Dianmo history pasted the ordinary sample'
 } finally {
+    $env:DIANMO_KEYMAP = $previousKeymap
     $form.Dispose()
     if ($dm -and !$dm.HasExited) { $dm.Kill(); $dm.WaitForExit() }
     Remove-Item $profileDir -Recurse -Force
