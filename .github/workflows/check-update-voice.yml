@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        feature: [sound]
+        feature: [wetype-ball]
     env:
       FEATURE: ${{ matrix.feature }}
       PYTHONUTF8: "1"

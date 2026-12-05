@@ -163,7 +163,9 @@ def startup(ini, cls="DianmoKeyboard"):
     km = profile/"keys.txt"
     km.unlink(missing_ok=True)
     ini_path.write_text("onboarded=true\nauto_update=false\n"+ini,encoding="utf-8")
-    dm = subprocess.Popen([str(exe),"--no-elevate","--instance",instance],env={**os.environ,"DIANMO_NO":"onboarding,focus","DIANMO_KEYMAP":str(km)})
+    args=[str(exe),"--no-elevate","--instance",instance]
+    if cls=="DianmoBall": args.append("--hidden")
+    dm = subprocess.Popen(args,env={**os.environ,"DIANMO_NO":"onboarding,focus","DIANMO_KEYMAP":str(km)})
     return wait(lambda:window(cls),cls),km
 
 def location(km,code):
