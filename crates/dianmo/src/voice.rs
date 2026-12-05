@@ -5,7 +5,7 @@
 //!
 //! | engine | start / stop (same chord, one `SendInput`) | listening = | result |
 //! |---|---|---|---|
-//! | [`VoiceEngine::WeType`] 微信输入法 | `LCtrl↓ LWin↓ LShift↓ LShift↑ LWin↑ LCtrl↑` | mic in use by `…#WeType#<ver>#wetype_update.exe` | typed by WeType when it is the target window's IME; otherwise WeType copies it to the clipboard and **点墨 types it** (clipboard fallback below) |
+//! | [`VoiceEngine::WeType`] 微信输入法 | `LCtrl↓ LWin↓ LShift↓ LShift↑ LWin↑ LCtrl↑` | mic in use by `…#WeType#<ver>#wetype_update.exe` | IME commit, automatic paste, or copy for 点墨 to insert (clipboard fallback below) |
 //! | [`VoiceEngine::DoubaoIme`] 豆包输入法 (ByteDance, official) | `voice.voiceShortcutMode` from `%APPDATA%\DoubaoIme\conf\config.json`: `right_alt_space` (default) = `RAlt↓ Space↓ Space↑ RAlt↑` | mic in use by `…#DoubaoIME#…#ImeService.exe` (or the target app) | typed by 豆包输入法; clipboard fallback like WeType (unverified, see below) |
 //! | [`VoiceEngine::DoubaoVoice`] 豆包语音小工具 (third-party, not the 豆包输入法) | `HotKey` from `%APPDATA%\DouBaoVoice\config.json` (F6) | mic in use by `…#DouBaoVoice*.exe` | typed by the tool itself |
 //! | [`VoiceEngine::System`] | `LWin↓ H↓ H↑ LWin↑` (Win+H) | not tracked | typed by Windows |
@@ -32,14 +32,12 @@
 //! **Clipboard fallback (WeType).** [`Voice::start`] records `GetClipboardSequenceNumber` and a
 //! copy of the clipboard (all memory-based formats, up to 32 MB; GDI-handle formats such as
 //! `CF_BITMAP` / `CF_ENHMETAFILE` are not copied, but Windows synthesizes the DIB variants, which
-//! are). After stopping, once the microphone is released, it waits up to 2.5 s: if the sequence
-//! number changed and the clipboard is WeType's (owner process `wetype*`, or no owner window while
-//! WeType's voice/tip window is visible: WeType copies without an owner), it reads the text, types it
-//! with [`dianmo_win::send_text`] and puts the saved clipboard back (marked
-//! `CanIncludeInClipboardHistory=0`, so Win+V history doesn't get a duplicate). WeType's own
-//! clipboard-history entry stays (Windows offers no way to remove a single entry). If the
-//! clipboard was changed by another process (the user copied something meanwhile) nothing is
-//! typed and the clipboard is left alone.
+//! are). After stopping, WeType may commit through its IME, paste with Ctrl+V, or only copy.
+//! A voice session tracks synthetic paste to its original foreground window by clipboard sequence
+//! number. On a WeType clipboard change it allows the target to process the paste, then checks
+//! native edit selection offsets if available. 点墨 inserts a missing result only while the
+//! original field still has focus. It restores the saved clipboard only while the recognized
+//! generation is still current, marking the restore to keep it out of Windows clipboard history.
 //!
 //! **Threading / CPU.** One [`Voice`] lives on the UI thread. Nothing runs while idle: the host
 //! calls [`Voice::poll`] from a timer (about every 300 ms) only while [`Voice::needs_poll`].
@@ -210,7 +208,7 @@ const CLIPBOARD_WAIT: Duration = Duration::from_millis(2500);
 /// After DoubaoVoice released the microphone it shows "优化中…" (LLM clean-up), then pastes the
 /// result through the clipboard: about 1–3 s.
 const DOUBAO_RESULT_WAIT: Duration = Duration::from_secs(8);
-/// After DoubaoVoice's clipboard change, before the user's clipboard is put back.
+/// Allow the target to process an engine's Ctrl+V before fallback or clipboard restoration.
 const PASTE_GRACE: Duration = Duration::from_millis(1000);
 const LAUNCH_TIMEOUT: Duration = Duration::from_secs(15);
 /// After a launched engine's window appears, before its hotkey is registered.
@@ -745,10 +743,10 @@ impl Voice {
         }
         let Some(text) = read_clipboard_text(seq) else { return false };
         if text.is_empty() { return false; }
-        if self.wetype_delivery.as_ref().is_some_and(|watch| !watch.target_active()) {
-            self.logf(format_args!("voice: original field lost focus; result not sent"));
-        } else if self.wetype_delivery.as_ref().is_some_and(|watch| watch.delivered(seq, &text)) {
+        if self.wetype_delivery.as_ref().is_some_and(|watch| watch.delivered(seq, &text)) {
             self.logf(format_args!("voice: WeType delivered the result to the target"));
+        } else if self.wetype_delivery.as_ref().is_some_and(|watch| !watch.target_active()) {
+            self.logf(format_args!("voice: original field lost focus; result not sent"));
         } else {
             self.report.typed_chars = text.chars().count();
             let typed = dianmo_win::send_text(&text);

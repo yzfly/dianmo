@@ -31,8 +31,8 @@ unsafe extern "system" fn paste_hook(code: i32, msg: WPARAM, data: LPARAM) -> LR
             let Some(state) = state else { return };
             let down = matches!(msg.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
             match key.vkCode {
-                0xA2 | 0xA3 => {
-                    let bit = 1 << (key.vkCode - 0xA2);
+                0x11 | 0xA2 | 0xA3 => {
+                    let bit = if key.vkCode == 0xA3 { 2 } else { 1 };
                     if down {
                         state.ctrl.set(state.ctrl.get() | bit);
                     } else if matches!(msg.0 as u32, WM_KEYUP | WM_SYSKEYUP) {
