@@ -336,8 +336,8 @@ impl DianmoApp {
                 self.check_autostart();
                 Response::none()
             }
-            A::SetAutoShow(on) => {
-                self.set_focus_watch(on && !disabled("focus"), host);
+            A::SetAutoShow(_) | A::SetClipSkipPasswords(_) => {
+                self.sync_focus_watch(host);
                 Response::none()
             }
             A::SetAutoShowClick(_) => {
@@ -439,7 +439,7 @@ impl DianmoApp {
                 self.check_voice_engines(host);
                 Response::none()
             }
-            A::SetClipHistory(_) | A::SetClipSkipPasswords(_) => Response::none(),
+            A::SetClipHistory(_) => Response::none(),
             A::SetClipLimit(n) => {
                 self.clips.set_limit(n as usize);
                 self.push_clips(view)
@@ -617,7 +617,7 @@ impl DianmoApp {
         r = merge(r, self.apply_shuangpin(self.settings.shuangpin, view));
         self.apply_fuzzy(host);
         host.set_appbar(self.settings.appbar);
-        self.set_focus_watch(self.settings.auto_show && !disabled("focus"), host);
+        self.sync_focus_watch(host);
         r = merge(r, self.set_input_mode(self.settings.input_mode, view, host));
         let layout = prefs::layout_choice(&self.settings);
         r = merge(r, self.set_layout(layout, view, host));

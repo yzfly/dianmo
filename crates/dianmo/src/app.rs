@@ -572,7 +572,7 @@ impl App for DianmoApp {
         }
         #[cfg(feature = "rime")]
         self.start_rime(host);
-        self.set_focus_watch(self.settings.auto_show && !disabled("focus"), host);
+        self.sync_focus_watch(host);
         VOICE_TIMER_PROXY.with(|p| p.set(Some(host.proxy())));
         self.check_voice_engines(host);
         log!("voice engine {}, input mode {:?}", self.voice.engine().as_setting(), self.settings.input_mode);
@@ -1190,9 +1190,11 @@ impl DianmoApp {
         }
     }
 
-    fn set_focus_watch(&mut self, on: bool, host: &mut HostControl) {
+    fn sync_focus_watch(&mut self, host: &mut HostControl) {
         self.autoshow.reset();
-        if !on {
+        let guard_clipboard = self.clip_watch.is_some() && self.settings.clip_skip_passwords;
+        if disabled("focus") || !(self.settings.auto_show || guard_clipboard) {
+            self.password_focus = false;
             self.focus = None;
             return;
         }
@@ -1218,8 +1220,7 @@ impl DianmoApp {
     }
 
     fn on_focus(&mut self, ev: FocusEvent, view: &mut dyn View, host: &mut HostControl) -> Response {
-        // No clipboard history while a password field has focus (needs the focus watcher, i.e.
-        // auto show on).
+        // Clipboard privacy also needs these events when automatic keyboard display is off.
         self.password_focus = matches!(ev, FocusEvent::Editable { kind: FieldKind::Password, .. });
         if !self.settings.auto_show {
             return Response::none();
