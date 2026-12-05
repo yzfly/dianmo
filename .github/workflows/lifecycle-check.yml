@@ -13,37 +13,11 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v8
-        with:
-          name: installer-x64
-          path: candidate
-          run-id: 47463361545
-          github-token: ${{ github.token }}
-      - shell: pwsh
-        run: ./scripts/release/verify-interactive-lifecycle.ps1 (Get-ChildItem candidate/*.exe).FullName
-      - name: Exercise password-manager clipboard formats
+      - name: Upgrade from the public release
         shell: pwsh
         run: |
-          python -m pip install -q pywin32
-          $p=(Get-ChildItem candidate/*.exe).FullName
+          $p="$env:RUNNER_TEMP/old-setup.exe"
+          Invoke-WebRequest https://github.com/yzfly/dianmo/releases/download/v0.2.7/DianmoSetup-0.2.7.exe -OutFile $p
           if ((Start-Process $p -ArgumentList '/S /NORUN --instance Audit' -Wait -PassThru).ExitCode) {throw 'Install failed'}
-          python scripts/release/private-markers.py
+          python -X utf8 scripts/release/public-update.py
           exit $LASTEXITCODE
-      - if: failure()
-        shell: pwsh
-        run: |
-          Get-Process dianmo -ErrorAction SilentlyContinue | Select Id,SessionId,MainWindowTitle,Path | Format-List
-          Get-Content "$env:APPDATA/Dianmo-ClickLifecycle/dianmo.log" -Tail 70 -ErrorAction SilentlyContinue
-          Get-Content "$env:TEMP/DianmoSetup.log" -Tail 20 -ErrorAction SilentlyContinue
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          $bounds=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-          $screen=New-Object System.Drawing.Bitmap $bounds.Width,$bounds.Height
-          $g=[System.Drawing.Graphics]::FromImage($screen)
-          $g.CopyFromScreen(0,0,0,0,$screen.Size)
-          $screen.Save("$env:RUNNER_TEMP/failure.png")
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: interactive-desktop
-          path: ${{ runner.temp }}/failure.png
-          retention-days: 1
