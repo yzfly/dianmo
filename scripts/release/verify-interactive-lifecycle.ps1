@@ -1,0 +1,87 @@
+param([Parameter(Mandatory)][string]$Setup)
+$ErrorActionPreference='Stop'
+. "$PSScriptRoot/../../crates/dianmo-win/tests/surface/touch.ps1"
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class Dialog {
+ [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr parent,int id);
+ [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(T.POINT point);
+ [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
+}
+'@
+function Wait-Read($Body,$Label) {
+  $deadline=[DateTime]::UtcNow.AddSeconds(35)
+  do { $v=& $Body; if ($v) { return $v }; Start-Sleep -Milliseconds 100 } while ([DateTime]::UtcNow -lt $deadline)
+  throw "Timed out waiting for $Label"
+}
+function Press($Process,$Id) {
+  $button=Wait-Read {
+    $dialog=[T]::FindOf('#32770',$Process.Id)
+    if ($dialog -eq [IntPtr]::Zero) {return}
+    $b=[Dialog]::GetDlgItem($dialog,$Id)
+    if ($b -eq [IntPtr]::Zero) {return}
+    [Dialog]::SetForegroundWindow($dialog)|Out-Null
+    $r=New-Object T+RECT
+    [void][T]::GetWindowRect($b,[ref]$r)
+    $pt=New-Object T+POINT
+    $pt.x=[int](($r.left+$r.right)/2); $pt.y=[int](($r.top+$r.bottom)/2)
+    if ([Dialog]::WindowFromPoint($pt) -eq $b) {return $pt}
+  } "uninstaller dialog button id=$Id for PID $($Process.Id)"
+  [T]::Click($button.x,$button.y)
+  Write-Host "Clicked installer dialog button id=$Id"
+}
+$instance='ClickLifecycle'
+$root="$env:LOCALAPPDATA/Dianmo-$instance"
+$profileDir="$env:APPDATA/Dianmo-$instance"
+$key="HKCU:/Software/Microsoft/Windows/CurrentVersion/Uninstall/Dianmo$instance"
+$task="Dianmo$instance"
+$exe="$root/dianmo.exe"
+$shortcutShell=New-Object -ComObject WScript.Shell
+function Install {
+  $p=Start-Process $Setup -ArgumentList "/NORUN --instance $instance" -PassThru
+  if (-not $p.WaitForExit(60000) -or $p.ExitCode) { throw 'Interactive installation failed' }
+  $entry=Get-ItemProperty $key
+  if ($entry.DisplayVersion -ne '0.2.7' -or -not (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue)) { throw 'Uninstall registration or task missing' }
+}
+function Uninstall($id,$code) {
+  $p=Start-Process $exe -ArgumentList "--uninstall --instance $instance" -PassThru
+  Press $p $id
+  if ($id -ne 2) {Press $p 1}
+  if (-not $p.WaitForExit(25000) -or $p.ExitCode -ne $code) {throw "Uninstaller expected $code, got $($p.ExitCode)"}
+}
+function VerifyRemoved {
+  Wait-Read {(-not (Test-Path $root)) -and (-not (Test-Path $key)) -and (-not (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue))} 'files and system registration removed' | Out-Null
+  foreach ($link in $links) { if (Test-Path $link.FullName) {throw "Shortcut remained: $($link.Name)"} }
+}
+Install
+$dirs=@([Environment]::GetFolderPath('Desktop'),[Environment]::GetFolderPath('Programs'))
+$links=@(Get-ChildItem -LiteralPath $dirs -Filter "*$instance*.lnk")
+if ($links.Count -ne 3) {throw "Expected three shortcuts, got $($links.Name)"}
+foreach ($link in $links) {
+  $item=$shortcutShell.CreateShortcut($link.FullName)
+  if ($item.TargetPath -ne (Get-Item $exe).FullName -or -not $item.Arguments.Contains($instance)) {throw "Invalid shortcut $($link.Name)"}
+}
+$env:DIANMO_NO='onboarding'
+$appLink=$links | Where-Object {$_.DirectoryName -eq $dirs[0]} | Select-Object -First 1
+Start-Process $appLink.FullName
+Wait-Read { $app=Get-Process dianmo -ErrorAction SilentlyContinue | Where-Object {$_.Path -eq (Get-Item $exe).FullName}; foreach ($item in $app) {if ([T]::FindOf('DianmoKeyboard',$item.Id) -ne [IntPtr]::Zero){return $true}} } 'keyboard via Desktop shortcut' | Out-Null
+$settingsLink=$links | Where-Object {$shortcutShell.CreateShortcut($_.FullName).Arguments.Contains('--settings')} | Select-Object -First 1
+if (-not $settingsLink) {throw 'Missing settings shortcut'}
+Start-Process $settingsLink.FullName
+Wait-Read { $app=Get-Process dianmo -ErrorAction SilentlyContinue | Where-Object {$_.Path -eq (Get-Item $exe).FullName}; foreach ($item in $app) {$h=[T]::FindOf('DianmoAppWindow',$item.Id);if ($h -ne [IntPtr]::Zero -and [T]::IsWindowVisible($h)) {return $true}} } 'visible settings through Start menu shortcut' | Out-Null
+$marker=Join-Path $profileDir 'fixture.marker'
+Set-Content $marker 'test-personal-data'
+Uninstall 2 1602
+if (-not (Test-Path $key) -or -not (Test-Path $exe) -or -not (Test-Path $marker)) {throw 'Cancel changed the installation'}
+Write-Host 'PASS Cancel preserved the registration, binary and profile'
+Uninstall 6 0
+VerifyRemoved
+if ((Get-Content $marker) -ne 'test-personal-data') {throw 'Keep removed profile data'}
+Write-Host 'PASS Yes removed programs, links and task and kept user data'
+Install
+if ((Get-Content $marker) -ne 'test-personal-data') {throw 'Reinstall did not keep profile'}
+Uninstall 7 0
+VerifyRemoved
+Wait-Read {-not (Test-Path $profileDir)} 'profile deletion' | Out-Null
+Write-Host 'PASS Reinstall preserved data, then No deleted programs, links, task and profile'

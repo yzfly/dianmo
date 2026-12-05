@@ -1,0 +1,23 @@
+name: Interactive installer and uninstaller
+on:
+  push:
+    branches: [check/interactive-lifecycle-027]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  interact:
+    runs-on: windows-2022
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: installer-x64
+          path: candidate
+          run-id: 47461616803
+          github-token: ${{ github.token }}
+      - shell: pwsh
+        run: ./scripts/release/verify-interactive-lifecycle.ps1 (Get-ChildItem candidate/*.exe).FullName
