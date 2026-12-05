@@ -3,6 +3,10 @@ param([Parameter(Mandatory)][string]$Exe)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/../../crates/dianmo-win/tests/surface/touch.ps1"
 Add-Type -AssemblyName System.Windows.Forms
+Add-Type -Name ClipboardKeys -Namespace Test -MemberDefinition @'
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    public static extern void keybd_event(byte key, byte scan, uint flags, System.IntPtr extra);
+'@
 function Pump([int]$milliseconds) {
     $timer = [Diagnostics.Stopwatch]::StartNew()
     do {
@@ -56,7 +60,10 @@ try {
         [T]::Click($point.X, $point.Y)
         Pump 1000
         if (!$field.Focused) { throw "$name field did not receive focus" }
-        [Windows.Forms.SendKeys]::SendWait('^c')
+        [Test.ClipboardKeys]::keybd_event(0x11, 0, 0, 0) # Ctrl+C
+        [Test.ClipboardKeys]::keybd_event(0x43, 0, 0, 0)
+        [Test.ClipboardKeys]::keybd_event(0x43, 0, 2, 0)
+        [Test.ClipboardKeys]::keybd_event(0x11, 0, 2, 0)
         WaitFor { [Windows.Forms.Clipboard]::GetText() -eq $field.Text } "$name copy" | Out-Null
         Pump 400
     }
