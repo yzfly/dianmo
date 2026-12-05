@@ -158,13 +158,13 @@ def devices():
     assert "CABLE" in speaker.name.upper() and "CABLE" in mic.name.upper(),(speaker,mic)
     return speaker,mic
 
-def startup(ini):
+def startup(ini, cls="DianmoKeyboard"):
     global dm
     km = profile/"keys.txt"
     km.unlink(missing_ok=True)
     ini_path.write_text("onboarded=true\nauto_update=false\n"+ini,encoding="utf-8")
     dm = subprocess.Popen([str(exe),"--no-elevate","--instance",instance],env={**os.environ,"DIANMO_NO":"onboarding,focus","DIANMO_KEYMAP":str(km)})
-    return wait(lambda:window("DianmoKeyboard"),"keyboard"),km
+    return wait(lambda:window(cls),cls),km
 
 def location(km,code):
     return wait(lambda:next((tuple(map(float,r[1:])) for l in read(km).splitlines() if len(r:=l.split())==3 and r[0]==code),None),code)
@@ -277,9 +277,15 @@ def wetype():
     rate,data=wavfile.read("scripts/release/spoken.wav")
     data=np.repeat((data.astype(np.float32)/32768)[:,None],2,axis=1)
     mark=len(log())
-    win,km=startup("voice_engine=wetype\n")
+    import pyperclip
+    ball=os.environ["FEATURE"]=="wetype-ball"
+    sentinel="Dianmo synthetic previous clipboard entry 2513"
+    pyperclip.copy(sentinel)
+    seq=api("GetClipboardSequenceNumber",w.DWORD)
+    initial_seq=seq()
+    win,km=startup("voice_engine=wetype\n"+("input_mode=voice\nball_enabled=true\n" if ball else ""),"DianmoBall" if ball else "DianmoKeyboard")
     try:
-        x,y=location(km,"voice")
+        x,y=(tuple(v/2 for v in size(win)) if ball else location(km,"voice"))
         show(top,9); foreground(top)
         p=w.POINT(90,100);client_to_screen(edit,c.byref(p));cursor(p.x,p.y);mouse(2,0,0,0,0);mouse(4,0,0,0,0);time.sleep(.4)
         assert not contents(),repr(contents())
@@ -299,10 +305,12 @@ def wetype():
         snap("after")
         text=contents()
         print("Typed target text:",repr(text),"Voice trace:",log()[mark:][-5000:],flush=True)
-        assert "天气" in text or "你好" in text,repr(text)
+        print("Clipboard after speech",repr(pyperclip.paste()),"sequence before/after",initial_seq,seq(),flush=True)
+        assert pyperclip.paste()==sentinel,"Previous clipboard entry lost"
+        assert "你好" in text and "天气" in text,repr(text)
     finally:
         target.terminate()
         subprocess.run([str(exe),"--quit","--instance",instance],timeout=15);dm.wait(timeout=15)
 if __name__=="__main__":
     profile.mkdir(exist_ok=True)
-    {"update":update,"voice":voice,"sound":sound,"wetype":wetype}[os.environ["FEATURE"]]()
+    {"update":update,"voice":voice,"sound":sound,"wetype":wetype,"wetype-ball":wetype}[os.environ["FEATURE"]]()

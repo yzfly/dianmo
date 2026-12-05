@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        feature: [sound]
+        feature: [sound, wetype-ball]
     env:
       FEATURE: ${{ matrix.feature }}
       PYTHONUTF8: "1"
@@ -20,7 +20,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install WeType 3.0.4.12
-        if: matrix.feature == 'wetype'
+        if: startsWith(matrix.feature, 'wetype')
         shell: pwsh
         run: |
           $p="$env:RUNNER_TEMP/wetype.exe"
@@ -41,7 +41,7 @@ jobs:
       - name: Real output
         shell: pwsh
         run: |
-          python -m pip -q install SoundCard numpy scipy pillow sounddevice pycaw
+          python -m pip -q install SoundCard numpy scipy pillow sounddevice pycaw pyperclip
           $p="$env:RUNNER_TEMP/setup.exe"
           Invoke-WebRequest https://github.com/yzfly/dianmo/releases/download/v0.2.7/DianmoSetup-0.2.7.exe -OutFile $p
           if ((Start-Process $p -ArgumentList '/S /NORUN --instance Audit' -PassThru -Wait).ExitCode) {throw 'Setup failed'}
@@ -49,7 +49,7 @@ jobs:
           python scripts/release/test-update-voice.py
           exit $LASTEXITCODE
       - name: Speech UI on disposable desktop
-        if: always() && matrix.feature == 'wetype'
+        if: always() && startsWith(matrix.feature, 'wetype')
         uses: actions/upload-artifact@v4
         with:
           name: synthetic-speech-windows

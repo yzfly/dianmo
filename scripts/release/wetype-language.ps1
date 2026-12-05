@@ -9,5 +9,6 @@ $zh=$list | Where-Object LanguageTag -match '^zh'
 if (!$zh) {$list.Add('zh-CN'); $zh=$list | Where-Object LanguageTag -match '^zh'}
 if (!$zh.InputMethodTips.Contains($method)) {$zh.InputMethodTips.Add($method)}
 Set-WinUserLanguageList $list -Force
+Set-WinDefaultInputMethodOverride -InputTip "0409:00000409"
 Get-WinUserLanguageList | Format-List LanguageTag,InputMethodTips
 Get-Process *wetype* -ErrorAction SilentlyContinue | Select Name,MainWindowTitle,Path | Format-Table -Wrap
