@@ -69,6 +69,10 @@
 //!   windows (it runs un-elevated).
 #![allow(dead_code)] // reports, fingerprints and some setters are only used by examples/voice_probe.rs
 
+#[path = "wetype_delivery.rs"]
+mod wetype_delivery;
+use wetype_delivery::WeTypeDelivery;
+
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -207,7 +211,7 @@ const CLIPBOARD_WAIT: Duration = Duration::from_millis(2500);
 /// result through the clipboard: about 1–3 s.
 const DOUBAO_RESULT_WAIT: Duration = Duration::from_secs(8);
 /// After DoubaoVoice's clipboard change, before the user's clipboard is put back.
-const DOUBAO_PASTE_GRACE: Duration = Duration::from_millis(1000);
+const PASTE_GRACE: Duration = Duration::from_millis(1000);
 const LAUNCH_TIMEOUT: Duration = Duration::from_secs(15);
 /// After a launched engine's window appears, before its hotkey is registered.
 const LAUNCH_SETTLE: Duration = Duration::from_millis(700);
@@ -270,6 +274,9 @@ pub struct Voice {
     /// Clipboard sequence number and contents when the WeType session started.
     clip_seq: u32,
     clip_saved: Option<ClipSnapshot>,
+    wetype_delivery: Option<WeTypeDelivery>,
+    // The generation first seen, when it appeared, and whether the voice window identified it.
+    wetype_copy: Option<(u32, Instant, bool)>,
     report: VoiceReport,
     log: Option<fn(&str)>,
 }
@@ -287,6 +294,8 @@ impl Voice {
             fallback: true,
             clip_seq: 0,
             clip_saved: None,
+            wetype_delivery: None,
+            wetype_copy: None,
             report: VoiceReport::default(),
             log: None,
         }
@@ -399,6 +408,8 @@ impl Voice {
             // Still waiting for the previous result; give up on it (keep the user's clipboard).
             self.finish_clipboard(false);
         }
+        self.wetype_delivery = None;
+        self.wetype_copy = None;
         self.report = VoiceReport { engine: Some(self.engine), ..VoiceReport::default() };
         self.clip_saved = None;
         let engine = self.engine;
@@ -426,6 +437,7 @@ impl Voice {
             self.logf(format_args!("voice: clipboard could not be saved (busy); no restore this time"));
         }
         self.clip_saved = snap;
+        if engine == VoiceEngine::WeType { self.wetype_delivery = Some(WeTypeDelivery::start()); }
         match engine {
             VoiceEngine::WeType => {
                 if find_process(|n| n == WETYPE_MIC_EXE).is_none() {
@@ -499,6 +511,7 @@ impl Voice {
             }
             _ => {}
         }
+        if !self.needs_poll() { self.wetype_delivery = None; }
         self.state()
     }
 
@@ -508,6 +521,7 @@ impl Voice {
     /// DouBaoVoice has no cancel: this stops it like [`stop`](Voice::stop) (it pastes what it
     /// heard; the clipboard is still restored afterwards).
     pub fn cancel(&mut self) {
+        self.wetype_delivery = None;
         let now = Instant::now();
         match (self.engine, &self.phase) {
             (VoiceEngine::DoubaoVoice, Phase::Starting { .. } | Phase::Listening) => {
@@ -541,6 +555,12 @@ impl Voice {
 
     /// Advances the state machine; call about every 300 ms while [`needs_poll`](Voice::needs_poll).
     pub fn poll(&mut self) -> VoiceState {
+        let state = self.advance();
+        if !self.needs_poll() { self.wetype_delivery = None; }
+        state
+    }
+
+    fn advance(&mut self) -> VoiceState {
         let engine = self.engine;
         let now = Instant::now();
         match self.phase {
@@ -610,7 +630,7 @@ impl Voice {
                         }
                         // Give the target time to process DouBaoVoice's Ctrl+V before the
                         // clipboard changes back.
-                        Some(t) if now - t >= DOUBAO_PASTE_GRACE => {
+                        Some(t) if now - t >= PASTE_GRACE => {
                             self.finish_clipboard(true);
                             self.phase = Phase::Idle;
                             return self.state();
@@ -671,6 +691,7 @@ impl Voice {
 
     /// The selected engine can't be used: fall back to Win+H (unless disabled) and report why.
     fn fail(&mut self, why: String) -> VoiceState {
+        self.wetype_delivery = None;
         let msg = if self.fallback {
             self.report.fell_back = true;
             if dianmo_win::start_voice_typing() {
@@ -694,48 +715,55 @@ impl Voice {
     /// The clipboard changed during a WeType session: if WeType put the result there, type it
     /// and restore the user's clipboard. Returns true when the session is done.
     fn try_clipboard_result(&mut self) -> bool {
+        let seq = unsafe { GetClipboardSequenceNumber() };
         let owner = clipboard_owner_exe();
-        let from_wetype = clipboard_from_engine(self.engine, owner.as_deref());
-        self.logf(format_args!(
-            "voice: clipboard changed (owner={}, wetype window={}, from wetype={from_wetype})",
-            owner.as_deref().unwrap_or("-"),
-            wetype_voice_window()
-        ));
-        self.report.clipboard_owner = Some(owner.unwrap_or_else(|| "<no owner>".into()));
-        if !from_wetype {
-            // Someone else (the user) copied something: leave it, don't type it.
-            self.logf(format_args!(
-                "voice: clipboard changed by {}, not WeType; left alone",
-                self.report.clipboard_owner.as_deref().unwrap_or("?")
-            ));
+        let mut from_engine = clipboard_from_engine(self.engine, owner.as_deref());
+        self.report.clipboard_owner = Some(owner.clone().unwrap_or_else(|| "<no owner>".into()));
+        if self.engine == VoiceEngine::WeType {
+            // WeType first writes the text, then may send Ctrl+V. Let the target handle its
+            // input before reading its selection or restoring the clipboard used for the paste.
+            let (seen, since, identified) = *self.wetype_copy.get_or_insert((seq, Instant::now(), from_engine));
+            if seen != seq {
+                self.logf(format_args!("voice: clipboard replaced during delivery; left alone"));
+                self.clip_saved = None;
+                return true;
+            }
+            if since.elapsed() < PASTE_GRACE { return false; }
+            from_engine = from_engine || owner.is_none() && (identified || self.wetype_delivery.as_ref().is_some_and(|w| w.pasted(seq)));
+        }
+        if !from_engine {
+            self.logf(format_args!("voice: clipboard change not attributed to voice engine; left alone"));
             self.clip_saved = None;
             return true;
         }
-        let Some(text) = read_clipboard_text() else {
-            return false; // not rendered yet; try again on the next poll
-        };
-        if text.is_empty() {
-            return false;
+        let Some(text) = read_clipboard_text(seq) else { return false };
+        if text.is_empty() { return false; }
+        if self.wetype_delivery.as_ref().is_some_and(|watch| watch.delivered(seq, &text)) {
+            self.logf(format_args!("voice: WeType delivered the result to the target"));
+        } else {
+            self.report.typed_chars = text.chars().count();
+            let typed = dianmo_win::send_text(&text);
+            self.logf(format_args!("voice: typed {} chars from WeType's clipboard copy (ok={typed})", self.report.typed_chars));
         }
-        self.report.typed_chars = text.chars().count();
-        let typed = dianmo_win::send_text(&text);
-        drop(text);
-        self.logf(format_args!("voice: typed {} chars from WeType's clipboard copy (ok={typed})", self.report.typed_chars));
-        self.finish_clipboard(true);
+        self.restore_clipboard(seq);
         true
     }
 
     /// Ends the clipboard part of a session: restores the saved clipboard if WeType replaced it
     /// (or `force` after typing its result).
     fn finish_clipboard(&mut self, force: bool) {
-        let Some(snap) = self.clip_saved.take() else {
-            return;
-        };
-        let changed = self.clipboard_changed();
+        let seq = unsafe { GetClipboardSequenceNumber() };
+        let changed = seq != self.clip_seq;
         if !(force || changed && clipboard_from_engine(self.engine, clipboard_owner_exe().as_deref())) {
+            self.clip_saved = None;
             return;
         }
-        let restored = snap.restore();
+        self.restore_clipboard(seq);
+    }
+
+    fn restore_clipboard(&mut self, seq: u32) {
+        let Some(snap) = self.clip_saved.take() else { return };
+        let restored = snap.restore_if(Some(seq));
         self.report.clipboard_restored = Some(restored.is_some());
         self.report.restored_formats = restored.unwrap_or(0);
         self.logf(format_args!("voice: clipboard restored={} formats={}", restored.is_some(), self.report.restored_formats));
@@ -1351,7 +1379,9 @@ impl ClipSnapshot {
 
     /// Puts the saved formats back (an empty snapshot empties the clipboard). Returns the number
     /// of formats restored, None if the clipboard could not be opened.
-    pub fn restore(&self) -> Option<usize> {
+    pub fn restore(&self) -> Option<usize> { self.restore_if(None) }
+
+    fn restore_if(&self, expected: Option<u32>) -> Option<usize> {
         // SetClipboardData needs an owner window (docs: with a NULL owner it may fail).
         let hwnd = unsafe {
             CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), PCWSTR::null(), WINDOW_STYLE(0), 0, 0, 0, 0, Some(HWND_MESSAGE), None, None, None)
@@ -1360,7 +1390,7 @@ impl ClipSnapshot {
         let mut n = None;
         if open_clipboard(hwnd) {
             let mut count = 0;
-            if unsafe { EmptyClipboard() }.is_ok() {
+            if expected.is_none_or(|seq| seq == unsafe { GetClipboardSequenceNumber() }) && unsafe { EmptyClipboard() }.is_ok() {
                 for (f, bytes) in &self.formats {
                     if set_bytes(*f, bytes) {
                         count += 1;
@@ -1436,8 +1466,12 @@ fn set_bytes(format: u32, bytes: &[u8]) -> bool {
 }
 
 /// `CF_UNICODETEXT` of the clipboard, if any.
-fn read_clipboard_text() -> Option<String> {
+fn read_clipboard_text(seq: u32) -> Option<String> {
     if !open_clipboard(None) {
+        return None;
+    }
+    if unsafe { GetClipboardSequenceNumber() } != seq {
+        let _ = unsafe { CloseClipboard() };
         return None;
     }
     let text = unsafe { GetClipboardData(13) }.ok().and_then(global_bytes).map(|b| {
