@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        page: [appearance]
+        page: [privacy_baseline, privacy_fixed]
     runs-on: windows-11-arm
     timeout-minutes: 12
     steps:
