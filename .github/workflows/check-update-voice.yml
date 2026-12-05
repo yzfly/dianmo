@@ -30,9 +30,10 @@ jobs:
           Write-Output "WeType $($s.Status) $($s.SignerCertificate.Subject)"
           if ($s.Status -ne 'Valid') {throw 'WeType signature'}
           $proc=Start-Process $p -ArgumentList '/s' -PassThru
-          if (-not $proc.WaitForExit(75000)) {Write-Warning 'Vendor setup still open'}
+          for ($i=0; $i -lt 45; $i++) {if (Get-Process wetype_update -ErrorAction SilentlyContinue) {break}; Start-Sleep 1}
           Get-Process *wetype* -ErrorAction SilentlyContinue | Select Name,MainWindowTitle,Path | Format-Table -Wrap
-          Get-WinUserLanguageList | Format-List
+          powershell -NoProfile -File scripts/release/wetype-language.ps1
+          if ($LASTEXITCODE) {throw "Could not activate WeType TIP"}
           exit 0
       - name: Install signed virtual audio endpoints
         shell: pwsh
