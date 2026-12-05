@@ -26,3 +26,9 @@ if (-not (Get-PnpDevice -Class AudioEndpoint -PresentOnly -ErrorAction SilentlyC
     Get-Content "$env:windir/inf/setupapi.dev.log" -Tail 90
     throw 'VB-CABLE endpoints missing'
 }
+$privacy='SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone'
+foreach ($k in "HKLM:\$privacy","HKCU:\$privacy","HKCU:\$privacy\NonPackaged") {
+    New-Item $k -Force | Out-Null
+    New-ItemProperty $k -Name Value -Value Allow -PropertyType String -Force | Out-Null
+}
+exit 0

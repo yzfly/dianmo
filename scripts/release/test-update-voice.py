@@ -176,6 +176,12 @@ def sound():
     from concurrent.futures import ThreadPoolExecutor
     import threading
     speaker, mic = devices()
+    import soundcard as sc
+    import winsound
+    mic = sc.get_microphone(speaker.id,include_loopback=True)
+    assert mic.isloopback
+    padding=profile/"inaudible.wav"
+    wavfile.write(str(padding),48000,np.zeros((192000,2),dtype=np.int16))
     templates={}
     for style in ["crisp","soft"]:
         rate,data=wavfile.read(f"crates/dianmo/res/sounds/{style}_char.wav")
@@ -186,17 +192,15 @@ def sound():
         try:
             x,y=location(km,"a")
             time.sleep(.6)
-            ready=threading.Event()
-            def capture():
-                with mic.recorder(samplerate=48000,channels=2) as rec:
-                    ready.set()
-                    return rec.record(numframes=120000)[:,0].astype(float)
-            with ThreadPoolExecutor(1) as pool:
-                sample=pool.submit(capture)
-                if not ready.wait(5): sample.result(timeout=.1)
+            def clicks():
                 time.sleep(.35)
                 for i in range(3): tapxy(win,x,y)
-                raw=sample.result(timeout=8)
+            with mic.recorder(samplerate=48000,channels=2) as rec, ThreadPoolExecutor(1) as pool:
+                winsound.PlaySound(str(padding),winsound.SND_FILENAME|winsound.SND_ASYNC)
+                action=pool.submit(clicks)
+                raw=rec.record(numframes=120000)[:,0].astype(float)
+                action.result(timeout=5)
+                winsound.PlaySound(None,0)
             peak=float(np.abs(raw).max()); scores={}
             for name,ref in templates.items():
                 cross=signal.correlate(raw,ref,mode="valid",method="fft")
