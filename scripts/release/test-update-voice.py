@@ -178,6 +178,8 @@ def sound():
     speaker, mic = devices()
     import sounddevice as sd
     import soundcard as sc
+    import sys
+    sys.coinit_flags=0
     from pycaw.pycaw import AudioUtilities
     endpoint=AudioUtilities.GetSpeakers().EndpointVolume
     print("Master mute",endpoint.GetMute(),"volume",endpoint.GetMasterVolumeLevelScalar(),flush=True)
@@ -203,7 +205,7 @@ def sound():
             if count>0:
                 block[:count]=stimulus[position:position+count,None]
                 position+=count
-        with sd.InputStream(samplerate=48000,device=inp,channels=2,callback=input_cb),sd.OutputStream(samplerate=48000,device=out,channels=2,callback=output_cb):
+        with sd.InputStream(samplerate=48000,device=inp,channels=2,extra_settings=sd.WasapiSettings(auto_convert=True),callback=input_cb),sd.OutputStream(samplerate=48000,device=out,channels=2,extra_settings=sd.WasapiSettings(auto_convert=True),callback=output_cb):
             time.sleep(.3)
             actions()
             time.sleep(1.2)
