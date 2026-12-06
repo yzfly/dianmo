@@ -62,6 +62,8 @@ pub enum UiAction {
     /// A 复制 button was pressed (Ctrl+C sent). If the clipboard does not change shortly, nothing
     /// was selected: the host calls `KeyboardView::enter_select_mode`.
     CheckCopied,
+    /// Copy at the end of a deliberate selection gesture, unless focus is in a password field.
+    CopySelection { all: bool },
     /// The ⚙ toolbar button: open the settings window.
     OpenSettings,
     /// A key was pressed (only with 按键音 on, `KeyboardView::set_key_sound`): play the click.

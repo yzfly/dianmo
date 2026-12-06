@@ -23,6 +23,11 @@ pub const MAX_CLIP_CHARS: usize = 100_000;
 /// Longer text is pasted through the clipboard (Ctrl+V) instead of being typed.
 pub const TYPE_MAX_CHARS: usize = 2000;
 
+pub fn needs_literal_paste(text: &str) -> bool {
+    // The Unicode input path sends Tab and Enter as actual editing keys.
+    text.contains(['\t', '\r', '\n'])
+}
+
 #[derive(Debug, Default)]
 pub struct ClipStore {
     items: Vec<ClipItem>,
@@ -183,7 +188,7 @@ mod win {
     use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::System::DataExchange::{
         AddClipboardFormatListener, CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData,
-        GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW,
+        GetClipboardOwner, GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW,
         RemoveClipboardFormatListener, SetClipboardData,
     };
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -259,8 +264,6 @@ mod win {
     thread_local! {
         static PROXY: Cell<Option<HostProxy>> = const { Cell::new(None) };
         static QUEUE: RefCell<Option<Arc<Mutex<VecDeque<String>>>>> = const { RefCell::new(None) };
-        /// Clipboard sequence numbers caused by our own paste (inclusive range).
-        static IGNORE: Cell<(u32, u32)> = const { Cell::new((1, 0)) };
         static FORMATS: Cell<(u32, u32, u32)> = const { Cell::new((0, 0, 0)) };
     }
 
@@ -395,19 +398,16 @@ mod win {
     }
 
     fn on_update(hwnd: HWND) {
-        let seq = unsafe { GetClipboardSequenceNumber() };
-        let (from, to) = IGNORE.with(|c| c.get());
-        if (from..=to).contains(&seq) {
-            return;
-        }
         let (exclude, history, cloud) = FORMATS.with(|f| f.get());
         let formats = Formats { exclude, history, cloud };
-        if formats.exclude != 0 && unsafe { IsClipboardFormatAvailable(formats.exclude) }.is_ok() {
-            post(ClipEvent::Private);
-            return;
-        }
         if !open(hwnd) {
             log!("clipboard busy; change not recorded");
+            return;
+        }
+        // Our temporary paste and its restore both use this message-only window as owner.
+        let ours = unsafe { GetClipboardOwner() }.ok() == Some(hwnd);
+        if ours {
+            unsafe { let _ = CloseClipboard(); }
             return;
         }
         let ev = read_open(&formats);
@@ -419,6 +419,9 @@ mod win {
 
     /// With the clipboard open: the text, unless it is marked private.
     fn read_open(f: &Formats) -> ClipEvent {
+        if f.exclude != 0 && unsafe { IsClipboardFormatAvailable(f.exclude) }.is_ok() {
+            return ClipEvent::Private;
+        }
         for fmt in [f.history, f.cloud] {
             if fmt != 0 && read_dword(fmt) == Some(0) {
                 return ClipEvent::Private;
@@ -465,7 +468,7 @@ mod win {
         matches!(f, 2 | 3 | 9 | 14 | 0x80 | 0x82 | 0x83 | 0x8E) || (0x200..=0x3FF).contains(&f)
     }
 
-    fn save_all() -> Vec<(u32, Vec<u8>)> {
+    fn save_all() -> Option<Vec<(u32, Vec<u8>)>> {
         let mut out = Vec::new();
         let mut total = 0usize;
         let mut f = 0;
@@ -475,14 +478,13 @@ mod win {
                 break;
             }
             if skip_format(f) {
-                continue;
+                return None;
             }
-            if let Some(Some(data)) = with_global(f, |b| (total + b.len() <= MAX_SAVE_BYTES).then(|| b.to_vec())) {
-                total += data.len();
-                out.push((f, data));
-            }
+            let bytes = with_global(f, |b| (b.len() <= MAX_SAVE_BYTES - total).then(|| b.to_vec()))??;
+            total += bytes.len();
+            out.push((f, bytes));
         }
-        out
+        Some(out)
     }
 
     fn set_bytes(fmt: u32, data: &[u8]) -> bool {
@@ -511,47 +513,62 @@ mod win {
 
     /// Clipboard → text, Ctrl+V, wait, restore. Runs on the watcher thread.
     fn paste_now(hwnd: HWND, text: String) {
-        let before = unsafe { GetClipboardSequenceNumber() };
-        IGNORE.with(|c| c.set((before.wrapping_add(1), u32::MAX)));
         if !open(hwnd) {
-            IGNORE.with(|c| c.set((1, 0)));
             post(ClipEvent::PasteFailed(text));
             return;
         }
-        let saved = save_all();
-        let ok = unsafe { EmptyClipboard() }.is_ok() && set_text(&text);
-        unsafe {
-            let _ = CloseClipboard();
+        let Some(saved) = save_all() else {
+            unsafe { let _ = CloseClipboard(); }
+            post(ClipEvent::PasteFailed(text));
+            return;
+        };
+        let emptied = unsafe { EmptyClipboard() }.is_ok();
+        let written = emptied && set_text(&text);
+        if emptied && !written {
+            for (fmt, bytes) in &saved {
+                set_bytes(*fmt, bytes);
+            }
         }
-        if !ok {
-            IGNORE.with(|c| c.set((1, 0)));
+        unsafe { let _ = CloseClipboard(); }
+        if !written {
             post(ClipEvent::PasteFailed(text));
             return;
         }
-        dianmo_win::send_chord(KeyChord::PASTE);
-        std::thread::sleep(Duration::from_millis(PASTE_SETTLE_MS));
+        let seq = unsafe { GetClipboardSequenceNumber() };
+        let sent = dianmo_win::send_chord(KeyChord::PASTE);
+        if sent {
+            std::thread::sleep(Duration::from_millis(PASTE_SETTLE_MS));
+        }
         if open(hwnd) {
-            unsafe {
-                let _ = EmptyClipboard();
+            // The user may already have copied the next selection while the target was pasting.
+            if unsafe { GetClipboardOwner() }.ok() == Some(hwnd)
+                && unsafe { GetClipboardSequenceNumber() } == seq && unsafe { EmptyClipboard() }.is_ok()
+            {
+                for (fmt, bytes) in &saved {
+                    set_bytes(*fmt, bytes);
+                }
             }
-            for (f, data) in &saved {
-                set_bytes(*f, data);
-            }
-            unsafe {
-                let _ = CloseClipboard();
-            }
+            unsafe { let _ = CloseClipboard(); }
         } else {
             log!("clipboard busy; could not restore it after pasting");
         }
-        let after = unsafe { GetClipboardSequenceNumber() };
-        IGNORE.with(|c| c.set((before.wrapping_add(1), after)));
-        log!("pasted {} chars through the clipboard ({} formats restored)", text.chars().count(), saved.len());
+        if !sent {
+            post(ClipEvent::PasteFailed(text));
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn control_characters_need_a_real_paste() {
+        for text in ["两行\n文字", "甲\r\n乙", "a\rb", "a\tb"] {
+            assert!(needs_literal_paste(text));
+        }
+        assert!(!needs_literal_paste("一段文字 🖋️"));
+    }
 
     #[test]
     fn recent_first_dedup_and_cap() {

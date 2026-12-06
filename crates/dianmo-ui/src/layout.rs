@@ -440,6 +440,20 @@ pub(crate) enum KeyAction {
 }
 
 /// Right-hand buttons of the selection bar.
+impl KeyAction {
+    pub fn hold_selects(&self) -> bool {
+        matches!(self, Self::SelectMode | Self::Chord(KeyChord::COPY) | Self::Sel(SelAct::Copy))
+    }
+
+    pub fn hold_pastes(&self) -> bool {
+        matches!(self, Self::Chord(KeyChord::PASTE) | Self::Sel(SelAct::Paste))
+    }
+
+    pub fn touch_edit_hold(&self) -> bool {
+        self.hold_selects() || self.hold_pastes()
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SelAct {
     Copy,
@@ -1126,7 +1140,7 @@ fn edit_area_keys() -> [[Key; 2]; 5] {
     let func = |a: KeyAction, label: &str| Key::func(a, label).scaled(0.6);
     [
         [chord(KeyChord::UNDO, "撤销"), chord(KeyChord::REDO, "重做")],
-        [func(KeyAction::SelectMode, "选择"), chord(KeyChord::SELECT_ALL, "全选")],
+        [func(KeyAction::SelectMode, "选择").with_sub("按住划选"), chord(KeyChord::SELECT_ALL, "全选")],
         [chord(KeyChord::COPY, "复制"), chord(KeyChord::PASTE, "粘贴")],
         [chord(KeyChord::CUT, "剪切"), chord(KeyChord::DELETE_WORD, "删词")],
         [func(KeyAction::ClearAll, "清空"), func(KeyAction::ClipPanel, "剪贴板")],

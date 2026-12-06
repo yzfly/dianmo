@@ -51,4 +51,4 @@ pub use tray::TrayItem;
 #[cfg(windows)]
 pub use window::{WindowId, WindowOptions, system_dark_mode};
 #[cfg(windows)]
-pub use sink::{SendInputSink, send_chord, send_edit_key, send_key_event, send_text, start_voice_typing};
+pub use sink::{SendInputSink, select_all_in_native_edit, send_chord, send_edit_key, send_key_event, send_text, start_voice_typing};

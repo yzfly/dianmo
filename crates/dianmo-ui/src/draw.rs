@@ -3,7 +3,7 @@
 
 use crate::canvas::{Align, Canvas, Color, Font, Rect, TextStyle};
 use crate::clip::clip_preview;
-use crate::keyboard::{KeyboardView, Mode, Panel, Target, Touch, estimate_width};
+use crate::keyboard::{KeyboardView, Mode, PadMode, Panel, Target, Touch, estimate_width};
 use crate::layout::{self, ColumnKind, Key, KeyAction, Latch, Modifier, Tone};
 
 impl KeyboardView {
@@ -55,7 +55,7 @@ impl KeyboardView {
         })
     }
 
-    fn pressed_index(&self, f: impl Fn(&Target) -> Option<usize>) -> Option<usize> {
+    fn pressed_index<T>(&self, f: impl Fn(&Target) -> Option<T>) -> Option<T> {
         self.touches.iter().find(|t| !t.consumed && !t.stopped_fling && t.mode == Mode::Press).and_then(|t| f(&t.target))
     }
 
@@ -526,16 +526,20 @@ impl KeyboardView {
         let area = m.keys_area();
         let face = area.inset(4.0 * s);
         c.fill_rect(face, m.radius * 2.0, th.func);
-        if self.pad_select {
+        let Some(pad) = self.touches.iter().find_map(|t| match t.mode {
+            Mode::Trackpad { pad, .. } => Some(pad),
+            _ => None,
+        }) else { return };
+        if pad != PadMode::Cursor {
             c.stroke_rect(face.inset(1.0 * s), m.radius * 2.0, 2.0 * s, th.accent);
         }
-        let (title, hint) = if self.pad_select {
-            ("选择中", "拖动扩大选区 · 再用另一根手指点一下，按词扩选 · 松手结束")
-        } else {
-            ("触控板", "拖动移动光标，拖得快走得远 · 另一根手指点一下开始选择")
+        let (title, hint) = match pad {
+            PadMode::Cursor => ("触控板", "拖动移动光标 · 另一根手指点一下开始选择"),
+            PadMode::SelectAll => ("松手全选并复制", "横划选字 · 竖划选行"),
+            PadMode::Select | PadMode::Range => ("划选文字", "反向划动收回选区 · 松手复制"),
         };
         let mid = face.y + face.h * 0.42;
-        c.text(title, Rect::new(face.x, mid - 34.0 * s, face.w, 30.0 * s), TextStyle { bold: true, ..self.style(22.0 * s, if self.pad_select { th.accent } else { th.text_secondary }) });
+        c.text(title, Rect::new(face.x, mid - 34.0 * s, face.w, 30.0 * s), TextStyle { bold: true, ..self.style(22.0 * s, if pad != PadMode::Cursor { th.accent } else { th.text_secondary }) });
         c.text(hint, Rect::new(face.x, mid + 2.0 * s, face.w, 24.0 * s), self.style(14.5 * s, th.text_faint));
         for t in &self.touches {
             if let Mode::Trackpad { .. } = t.mode {
@@ -563,7 +567,7 @@ impl KeyboardView {
             }
             let card = Rect::new(rx, y, w, h);
             c.fill_rect(Rect::new(card.x, card.y + 1.0 * s, card.w, card.h), 9.0 * s, th.shadow);
-            c.fill_rect(card, 9.0 * s, if pressed == Some(i) { th.key_pressed } else { th.key });
+            c.fill_rect(card, 9.0 * s, if pressed == Some(self.clips[i].id) { th.key_pressed } else { th.key });
             if i == 0 {
                 c.stroke_rect(card.inset(0.5 * s), 9.0 * s, 1.5 * s, th.accent.with_alpha(0.6));
             }
@@ -619,7 +623,7 @@ impl KeyboardView {
             let item = &self.clips[i];
             let face = Rect::new(cell.x + 4.0 * s, cell.y + 4.0 * s, cell.w - 8.0 * s, cell.h - 8.0 * s);
             c.fill_rect(Rect::new(face.x, face.y + 1.3 * s, face.w, face.h), m.radius * 1.4, th.shadow);
-            c.fill_rect(face, m.radius * 1.4, if pressed == Some(pos) { th.key_pressed } else { th.key });
+            c.fill_rect(face, m.radius * 1.4, if pressed == Some(self.clips[i].id) { th.key_pressed } else { th.key });
             if self.clip_menu == Some(item.id) {
                 // 固定 / 删除 halves.
                 let half = face.w / 2.0;

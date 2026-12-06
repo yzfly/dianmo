@@ -1546,7 +1546,7 @@ fn trackpad_second_finger_selects_then_selection_bar() {
     // Another finger anywhere taps: selecting starts (no key fires).
     let q = h.at("q");
     assert!(h.tap_at_id(2, q).is_empty());
-    assert!(h.v.pad_select);
+    assert!(matches!(h.v.touches[0].mode, Mode::Trackpad { pad: PadMode::Select, .. }));
     let mut acts = Vec::new();
     for i in 1..=4 {
         h.t += 40;
@@ -1557,12 +1557,76 @@ fn trackpad_second_finger_selects_then_selection_bar() {
     // A second tap extends by a word.
     let word = key(KeyChord { ctrl: true, shift: true, ..KeyChord::key(KeyCode::Edit(EditKey::Right)) });
     assert_eq!(h.tap_at_id(2, q), vec![word]);
-    h.up(1, sp);
+    assert_eq!(h.up(1, (sp.0 + 28.0, sp.1)), vec![UiAction::CopySelection { all: false }]);
     // Something was selected: the selection bar is up.
     assert!(h.v.selecting());
     assert!(h.v.key_center("sel_copy").is_some());
     assert_eq!(h.tap("sel_copy"), vec![key(KeyChord::COPY)]);
     assert!(!h.v.selecting());
+}
+
+#[test]
+fn hold_edit_key_selects_all_and_copies_on_release() {
+    for width in [W, WIDE] {
+        for name in ["select", "copy"] {
+            let mut h = H::sized(width, idle());
+            let p = h.at(name);
+            assert!(h.down(1, p).is_empty());
+            assert!(h.wait(LONG_PRESS_MS).is_empty());
+            assert!(h.paint().texts.iter().any(|(t, _)| t == "松手全选并复制"));
+            assert!(h.mov(1, (p.0 + 3.0, p.1)).is_empty());
+            assert_eq!(h.up(1, p), vec![UiAction::CopySelection { all: true }]);
+            assert!(h.up(1, p).is_empty());
+        }
+    }
+}
+
+#[test]
+fn one_finger_selects_characters_and_lines_in_both_directions() {
+    for hold in [true, false] {
+        let mut h = H::wide(idle());
+        let (x, y) = h.at("select");
+        h.down(1, (x, y));
+        if hold { h.wait(LONG_PRESS_MS); }
+        let extend = |e| key(KeyChord { shift: true, ..KeyChord::key(KeyCode::Edit(e)) });
+        assert_eq!(h.mov(1, (x - 28.0, y)), vec![extend(EditKey::Left); 2]);
+        assert_eq!(h.mov(1, (x - 14.0, y)), vec![extend(EditKey::Right)]);
+        assert_eq!(h.mov(1, (x - 14.0, y + 26.0)), vec![extend(EditKey::Down)]);
+        assert_eq!(h.up(1, (x - 14.0, y)), vec![extend(EditKey::Up), UiAction::CopySelection { all: false }]);
+    }
+}
+
+#[test]
+fn interrupted_selection_never_selects_all_or_copies() {
+    let mut h = H::wide(idle());
+    let p = h.at("copy");
+    for dx in [0.0, -28.0] {
+        h.down(1, p);
+        h.wait(LONG_PRESS_MS);
+        h.mov(1, (p.0 + dx, p.1));
+        assert!(h.ev(1, PointerPhase::Cancel, p).is_empty());
+        assert!(h.up(1, p).is_empty());
+    }
+    h.down(1, p);
+    h.wait(LONG_PRESS_MS);
+    h.mov(1, (p.0 - 10.0, p.1));
+    assert!(h.up(1, p).is_empty(), "short drag must not promote to select all");
+    h.down(1, p);
+    h.wait(LONG_PRESS_MS);
+    h.v.reset_transient();
+    assert!(h.up(1, p).is_empty());
+}
+
+#[test]
+fn hold_paste_opens_history_and_only_the_card_pastes() {
+    let mut h = H::wide(idle());
+    h.v.set_clips(clips(&["甲", "乙"]));
+    let p = h.at("paste");
+    assert!(h.down(1, p).is_empty());
+    assert!(h.wait(LONG_PRESS_MS).is_empty());
+    assert!(h.up(1, p).is_empty());
+    assert_eq!(h.tap("clip1"), vec![UiAction::Paste("乙".into())]);
+    assert_eq!(h.tap("paste"), vec![key(KeyChord::PASTE)]);
 }
 
 #[test]
@@ -1607,6 +1671,21 @@ fn selection_mode_bar_extends_with_shift() {
 
 fn clips(texts: &[&str]) -> Vec<ClipItem> {
     texts.iter().enumerate().map(|(i, t)| ClipItem { id: 10 + i as u64, text: t.to_string(), pinned: false }).collect()
+}
+
+#[test]
+fn a_new_copy_during_a_card_tap_does_not_change_what_is_pasted() {
+    for panel in [true, false] {
+        let mut h = H::wide(idle());
+        let mut history = clips(&["甲", "乙"]);
+        h.v.set_clips(history.clone());
+        if panel { h.tap("clipboard"); } else { h.v.notify_copied(h.t); }
+        let p = h.at("clip0");
+        h.down(1, p);
+        history.reverse();
+        h.v.set_clips(history);
+        assert_eq!(h.up(1, p), vec![UiAction::Paste("甲".into())]);
+    }
 }
 
 #[test]

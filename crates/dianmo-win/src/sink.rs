@@ -3,7 +3,12 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use dianmo_core::{EditKey, KeyChord, KeyCode, TextSink};
+use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::System::SystemInformation::GetTickCount;
+use windows::Win32::UI::Controls::EM_SETSEL;
+use windows::Win32::UI::WindowsAndMessaging::{
+    GUITHREADINFO, GetClassNameW, GetGUIThreadInfo, SMTO_ABORTIFHUNG, SendMessageTimeoutW,
+};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
     KEYEVENTF_UNICODE, MAPVK_VK_TO_VSC, MapVirtualKeyW, SendInput, VIRTUAL_KEY, VK_BACK, VK_DELETE, VK_DOWN,
@@ -208,6 +213,24 @@ fn chord_events(chord: KeyChord) -> Vec<INPUT> {
         vk_events(&mut out, vk, ext, true);
     }
     out
+}
+
+/// Classic Edit controls depend on their host for Ctrl+A. Ask the focused control to select
+/// its text directly when completing a select-all gesture.
+pub fn select_all_in_native_edit() -> bool {
+    let mut info = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+    if unsafe { GetGUIThreadInfo(0, &mut info) }.is_err() || info.hwndFocus.is_invalid() {
+        return false;
+    }
+    let mut buf = [0u16; 256];
+    let len = unsafe { GetClassNameW(info.hwndFocus, &mut buf) };
+    let class = String::from_utf16_lossy(&buf[..len as usize]).to_ascii_lowercase();
+    if class != "edit" && !class.starts_with("windowsforms10.edit.") {
+        return false;
+    }
+    unsafe {
+        SendMessageTimeoutW(info.hwndFocus, EM_SETSEL, WPARAM(0), LPARAM(-1), SMTO_ABORTIFHUNG, 100, None).0 != 0
+    }
 }
 
 /// Sends a key combination (Ctrl+C, Ctrl+Shift+T, Win+V, Alt+F4, a lone Win, ...) in one

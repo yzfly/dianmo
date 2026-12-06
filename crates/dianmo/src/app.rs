@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use dianmo_core::{Action, Engine, InputController};
+use dianmo_core::{Action, Engine, InputController, KeyChord};
 use dianmo_ui::settings::{InputMode, LayoutChoice, Page, SettingsModel, Status, ThemeChoice, UpdateState};
 use dianmo_ui::autoshow::{AutoShowGate, double_tap_window};
 use dianmo_ui::{FieldHint, InputState, KeyboardView, Response, ThemeKind, UiAction, View};
@@ -341,10 +341,7 @@ impl DianmoApp {
                 self.clip_updates += 1;
                 if kv.set_paste_preview(None) { Response::repaint() } else { Response::none() }
             }
-            ClipEvent::PasteFailed(text) => {
-                log!("pasting through the clipboard failed; typing {} chars", text.chars().count());
-                self.input(Action::Text(text), view)
-            }
+            ClipEvent::PasteFailed(text) => self.paste_without_clipboard(text, view),
         }
     }
 
@@ -352,14 +349,23 @@ impl DianmoApp {
     /// long or multi-line text goes through the clipboard and Ctrl+V (typing a newline would press
     /// Enter, which sends the message in chat apps).
     fn paste(&mut self, text: String, view: &mut dyn View) -> Response {
-        let long = text.chars().count() > clipboard::TYPE_MAX_CHARS || text.contains('\n');
+        let long = text.chars().count() > clipboard::TYPE_MAX_CHARS || clipboard::needs_literal_paste(&text);
         match &self.clip_watch {
             Some(w) if long => {
                 w.paste(text);
                 Response::none()
             }
-            _ => self.input(Action::Text(text), view),
+            _ => self.paste_without_clipboard(text, view),
         }
+    }
+
+    fn paste_without_clipboard(&mut self, text: String, view: &mut dyn View) -> Response {
+        if clipboard::needs_literal_paste(&text) {
+            // Typing line breaks in a chat or terminal can submit partial messages or commands.
+            return view.as_any_mut().and_then(|a| a.downcast_mut::<KeyboardView>())
+                .map_or_else(Response::none, |kv| kv.show_toast("粘贴失败，请重试", now_ms()));
+        }
+        self.input(Action::Text(text), view)
     }
 
     fn start_clipboard(&mut self, host: &mut HostControl) {
@@ -1020,6 +1026,17 @@ impl DianmoApp {
             UiAction::ClearClips => {
                 self.clips.clear_unpinned();
                 self.push_clips(view)
+            }
+            UiAction::CopySelection { all } => {
+                if self.password_focus {
+                    return Response::none();
+                }
+                if all && !dianmo_win::select_all_in_native_edit() {
+                    let mut r = self.input(Action::Key(KeyChord::SELECT_ALL), view);
+                    r.actions.push(UiAction::Input(Action::Key(KeyChord::COPY)));
+                    return r;
+                }
+                self.input(Action::Key(KeyChord::COPY), view)
             }
             UiAction::CheckCopied => {
                 let n = self.clip_updates;

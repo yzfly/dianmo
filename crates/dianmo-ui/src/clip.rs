@@ -3,7 +3,7 @@
 //! - Trackpad: holding the space bar turns the key area into a trackpad. Dragging moves the caret
 //!   (faster drags take bigger steps); a tap with another finger starts selecting (the moves carry
 //!   Shift), further taps extend by a word. Lifting the finger ends it; if something was selected
-//!   the selection bar opens.
+//!   the selection is copied. Holding 选择 or 复制 starts in selection mode.
 //! - Selection mode (选择 key, or 复制 with nothing selected): the selection bar replaces the
 //!   toolbar (by character / word / line, line start / end, select all; copy, cut, paste, delete,
 //!   done) and the arrow keys extend the selection.
@@ -14,7 +14,7 @@
 use dianmo_core::{EditKey, KeyChord, KeyCode};
 
 use crate::canvas::{Align, Font, Rect, TextStyle};
-use crate::keyboard::{KeyboardView, Mode, Panel, TOAST_MS, Target, Touch, estimate_width};
+use crate::keyboard::{KeyboardView, Mode, PadMode, Panel, SLOP, TOAST_MS, Target, Touch, estimate_width};
 use crate::layout::{self, Key, KeyAction, SelAct, Tone};
 use crate::scroll::Scroller;
 use crate::view::{ClipItem, PointerEvent, Response, UiAction};
@@ -141,13 +141,16 @@ impl KeyboardView {
     /// The keyboard was hidden: drop selection mode, the clipboard bar, toasts and panels that
     /// belong to the last text field. Returns true if anything changed.
     pub fn reset_transient(&mut self) -> bool {
-        let changed = self.selecting || self.clip_bar || self.toast.is_some() || self.clip_menu.is_some() || self.panel == Panel::Clipboard;
+        let changed = self.trackpad_active() || self.selecting || self.clip_bar || self.toast.is_some() || self.clip_menu.is_some() || self.panel == Panel::Clipboard;
         self.selecting = false;
         self.clip_bar = false;
         self.toast = None;
         self.clip_menu = None;
-        self.pad_select = false;
-        self.pad_selected = false;
+        self.touches.retain(|t| {
+            !matches!(t.mode, Mode::Trackpad { .. })
+                && !matches!(&t.target, Target::PadAux)
+                && !matches!(&t.target, Target::Key(k) | Target::Bar(k) if k.action.touch_edit_hold())
+        });
         if self.panel == Panel::Clipboard {
             self.panel = Panel::Keys;
         }
@@ -200,12 +203,15 @@ impl KeyboardView {
     // -----------------------------------------------------------------------------------------
 
     pub(crate) fn trackpad_move(&mut self, t: &mut Touch, e: PointerEvent, r: &mut Response) {
-        let Mode::Trackpad { mut acc_x, mut acc_y, lx, ly, lt } = t.mode else { return };
+        let Mode::Trackpad { mut pad, mut acc_x, mut acc_y, lx, ly, lt } = t.mode else { return };
         let (dx, dy) = (e.x - lx, e.y - ly);
         let dt = e.time_ms.saturating_sub(lt).max(1) as f32;
-        // DIPs per ms; fast flicks move several characters / lines per DIP.
+        // Once a deliberate drag starts, returning to the anchor must never trigger select-all.
+        if pad == PadMode::SelectAll && (e.x - t.x0).abs().max((e.y - t.y0).abs()) > SLOP {
+            pad = PadMode::Select;
+        }
         let speed = (dx * dx + dy * dy).sqrt() / dt;
-        let gain = (1.0 + (speed - 0.3).max(0.0) * 3.0).min(5.0);
+        let gain = if pad == PadMode::Cursor { (1.0 + (speed - 0.3).max(0.0) * 3.0).min(5.0) } else { 1.0 };
         // The dominant axis moves; the other decays so a horizontal drag does not drift lines.
         if dx.abs() >= dy.abs() {
             acc_x += dx * gain;
@@ -219,20 +225,20 @@ impl KeyboardView {
         let sy = ((acc_y / PAD_STEP_Y).trunc() as i32).clamp(-PAD_MAX_STEPS, PAD_MAX_STEPS);
         acc_y -= sy as f32 * PAD_STEP_Y;
         for _ in 0..sx.abs() {
-            self.pad_step(if sx > 0 { EditKey::Right } else { EditKey::Left }, false, r);
+            Self::pad_step(&mut pad, if sx > 0 { EditKey::Right } else { EditKey::Left }, false, r);
         }
         for _ in 0..sy.abs() {
-            self.pad_step(if sy > 0 { EditKey::Down } else { EditKey::Up }, false, r);
+            Self::pad_step(&mut pad, if sy > 0 { EditKey::Down } else { EditKey::Up }, false, r);
         }
-        t.mode = Mode::Trackpad { acc_x, acc_y, lx: e.x, ly: e.y, lt: e.time_ms };
-        if sx != 0 || sy != 0 {
+        t.mode = Mode::Trackpad { pad, acc_x, acc_y, lx: e.x, ly: e.y, lt: e.time_ms };
+        if dx != 0.0 || dy != 0.0 {
             r.repaint = true;
         }
     }
 
-    fn pad_step(&mut self, key: EditKey, word: bool, r: &mut Response) {
-        let a = if self.pad_select {
-            self.pad_selected = true;
+    fn pad_step(pad: &mut PadMode, key: EditKey, word: bool, r: &mut Response) {
+        let a = if *pad != PadMode::Cursor {
+            *pad = PadMode::Range;
             dianmo_core::Action::Key(KeyChord { shift: true, ctrl: word, ..KeyChord::key(KeyCode::Edit(key)) })
         } else {
             dianmo_core::Action::Edit(key)
@@ -242,28 +248,27 @@ impl KeyboardView {
 
     /// Another finger tapped the trackpad: start selecting; once selecting, extend by a word.
     pub(crate) fn trackpad_aux_tap(&mut self, r: &mut Response) {
-        if !self.trackpad_active() {
-            return;
-        }
-        if self.pad_select {
-            self.pad_step(EditKey::Right, true, r);
+        let Some(pad) = self.touches.iter_mut().find_map(|t| match &mut t.mode {
+            Mode::Trackpad { pad, .. } => Some(pad),
+            _ => None,
+        }) else { return };
+        if *pad == PadMode::Cursor {
+            *pad = PadMode::Select;
         } else {
-            self.pad_select = true;
+            Self::pad_step(pad, EditKey::Right, true, r);
         }
         r.repaint = true;
     }
 
     /// The trackpad finger lifted: back to the keys; the selection bar if something was selected.
-    pub(crate) fn trackpad_end(&mut self, r: &mut Response) {
+    pub(crate) fn trackpad_end(&mut self, released: Option<PadMode>, r: &mut Response) {
         for t in &mut self.touches {
             if t.target == Target::PadAux {
                 t.consumed = true;
             }
         }
-        let selected = self.pad_selected;
-        self.pad_select = false;
-        self.pad_selected = false;
-        if selected {
+        if matches!(released, Some(PadMode::SelectAll | PadMode::Range)) {
+            r.actions.push(UiAction::CopySelection { all: released == Some(PadMode::SelectAll) });
             self.set_selecting(true);
         }
         r.repaint = true;
@@ -401,7 +406,7 @@ impl KeyboardView {
             let cell = self.clip_grid_cell(grid, pos);
             return Target::ClipBtn { id, delete: x >= cell.x + cell.w / 2.0 };
         }
-        Target::ClipGrid(Some(pos))
+        Target::ClipGrid(Some(id))
     }
 
     pub(crate) fn update_clip_scroll(&mut self) {

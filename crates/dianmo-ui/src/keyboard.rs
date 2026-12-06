@@ -43,7 +43,7 @@ const DOUBLE_TAP_MS: u64 = 350;
 /// Candidates requested per `WantMoreCandidates`.
 pub const MORE_BATCH: usize = 60;
 /// Movement (DIPs) before a press on a scrollable area becomes a drag.
-const SLOP: f32 = 8.0;
+pub(crate) const SLOP: f32 = 8.0;
 /// Movement (DIPs) before a press on the space bar becomes cursor movement.
 const SPACE_SLOP: f32 = 12.0;
 
@@ -95,15 +95,25 @@ pub(crate) enum Target {
     SymGrid(Option<usize>),
     /// Outside the menu tiles: closes the menu.
     CloseMenu,
-    /// Clipboard card in the bar (index into `clips`).
-    ClipCard(Option<usize>),
-    /// Clipboard panel card (index into `clip_panel_order()`).
-    ClipGrid(Option<usize>),
+    /// Clipboard card ID captured on pointer-down (history may reorder before release).
+    ClipCard(Option<u64>),
+    /// Clipboard panel card ID.
+    ClipGrid(Option<u64>),
     /// 固定 / 删除 button of the panel card whose menu is open.
     ClipBtn { id: u64, delete: bool },
     /// Another finger while the keyboard is a trackpad: a tap starts selecting.
     PadAux,
     None,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PadMode {
+    Cursor,
+    /// A second finger armed selection, but the caret has not moved yet.
+    Select,
+    /// Holding an edit key: release without a selection step selects everything.
+    SelectAll,
+    Range,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -120,7 +130,7 @@ pub(crate) enum Mode {
     Cursor { steps: i32 },
     /// Space held: the keyboard is a trackpad. Accumulated movement (DIPs, scaled by speed) not
     /// yet turned into caret steps, and the last finger sample.
-    Trackpad { acc_x: f32, acc_y: f32, lx: f32, ly: f32, lt: u64 },
+    Trackpad { pad: PadMode, acc_x: f32, acc_y: f32, lx: f32, ly: f32, lt: u64 },
     /// Backspace swiped left: release clears the composition.
     ClearArmed,
 }
@@ -206,10 +216,6 @@ pub struct KeyboardView {
     pub(crate) lift_pending: bool,
     /// Selection mode: the selection bar replaces the toolbar; arrows extend the selection.
     pub(crate) selecting: bool,
-    /// Trackpad: a second finger's tap started selecting (moves carry Shift).
-    pub(crate) pad_select: bool,
-    /// Trackpad: something was selected in this trackpad session.
-    pub(crate) pad_selected: bool,
     /// Clipboard history from the host, most recent first.
     pub(crate) clips: Vec<ClipItem>,
     /// The idle bar shows the clipboard cards (after a copy) instead of the toolbar.
@@ -311,8 +317,6 @@ impl KeyboardView {
             mods_down: [false; 5],
             lift_pending: false,
             selecting: false,
-            pad_select: false,
-            pad_selected: false,
             clips: Vec::new(),
             clip_bar: false,
             paste_preview: None,
@@ -1139,7 +1143,7 @@ impl KeyboardView {
                 return Target::Strip(self.strip_item_at(x));
             }
             if self.clip_bar_shown() && self.clip_bar_rect().contains(x, y) {
-                return Target::ClipCard(self.clip_card_at(x));
+                return Target::ClipCard(self.clip_card_at(x).map(|index| self.clips[index].id));
             }
             return Target::None;
         }
@@ -1257,6 +1261,9 @@ impl KeyboardView {
                 t.repeat_at = Some(e.time_ms + REPEAT_DELAY_MS);
                 self.after_key();
             }
+            Target::Key(k) | Target::Bar(k) if k.action.touch_edit_hold() && !self.composing() => {
+                t.long_at = Some(e.time_ms + self.long_ms);
+            }
             Target::Key(k) => match k.action {
                 KeyAction::Space => t.long_at = Some(e.time_ms + TRACKPAD_PRESS_MS),
                 KeyAction::Mod(m) => {
@@ -1303,6 +1310,19 @@ impl KeyboardView {
         let (dx, dy) = (e.x - t.x0, e.y - t.y0);
         let row_h = self.m.row_h;
         match (&t.mode, &t.target) {
+            (Mode::Press, Target::Key(k) | Target::Bar(k)) if k.action.touch_edit_hold() => {
+                if dx.abs().max(dy.abs()) > SLOP {
+                    let start_selection = t.long_at.take().is_some() && k.action.hold_selects()
+                        && !self.trackpad_active() && !self.composing();
+                    if start_selection {
+                        t.mode = Mode::Trackpad { pad: PadMode::Select, acc_x: 0.0, acc_y: 0.0, lx: t.x0, ly: t.y0, lt: e.time_ms };
+                        self.trackpad_move(&mut t, e, r);
+                    } else {
+                        t.consumed = true;
+                    }
+                    r.repaint = true;
+                }
+            }
             (Mode::Press, Target::Key(k)) => match k.action {
                 KeyAction::Backspace if t.repeat_action == Some(Action::Backspace) => {
                     if dx < -self.clear_threshold(k) {
@@ -1409,7 +1429,9 @@ impl KeyboardView {
     fn on_up(&mut self, e: PointerEvent, r: &mut Response) {
         let Some(i) = self.touches.iter().position(|t| t.id == e.id) else { return };
         let last = &self.touches[i];
-        if matches!(last.mode, Mode::Long { .. }) && (last.x, last.y) != (e.x, e.y) {
+        if (matches!(last.mode, Mode::Long { .. } | Mode::Trackpad { .. })
+            || matches!(&last.target, Target::Key(k) | Target::Bar(k) if k.action.touch_edit_hold()))
+            && (last.x, last.y) != (e.x, e.y) {
             self.on_move(e, r);
         }
         let t = self.touches.remove(i);
@@ -1428,8 +1450,8 @@ impl KeyboardView {
             self.rebuild();
             return;
         }
-        if let Mode::Trackpad { .. } = t.mode {
-            self.trackpad_end(r);
+        if let Mode::Trackpad { pad, .. } = t.mode {
+            self.trackpad_end(Some(pad), r);
             return;
         }
         if t.consumed {
@@ -1479,14 +1501,14 @@ impl KeyboardView {
                         r.actions.push(UiAction::Input(Action::Text(s.to_string())));
                     }
             }
-            (Mode::Press, Target::ClipCard(Some(idx))) if !t.stopped_fling => {
-                if let Some(c) = self.clips.get(idx) {
+            (Mode::Press, Target::ClipCard(Some(id))) if !t.stopped_fling => {
+                if let Some(c) = self.clips.iter().find(|c| c.id == id) {
                     r.actions.push(UiAction::Paste(c.text.clone()));
                 }
             }
-            (Mode::Press, Target::ClipGrid(Some(pos))) if !t.stopped_fling => {
+            (Mode::Press, Target::ClipGrid(Some(id))) if !t.stopped_fling => {
                 if self.clip_menu.take().is_none()
-                    && let Some(c) = self.clip_panel_order().get(pos).and_then(|&i| self.clips.get(i)) {
+                    && let Some(c) = self.clips.iter().find(|c| c.id == id) {
                         r.actions.push(UiAction::Paste(c.text.clone()));
                         self.set_panel(Panel::Keys);
                     }
@@ -1528,7 +1550,7 @@ impl KeyboardView {
             }
             _ => {
                 if let Mode::Trackpad { .. } = t.mode {
-                    self.trackpad_end(r);
+                    self.trackpad_end(None, r);
                 }
             }
         }
@@ -1846,7 +1868,8 @@ fn lifts_held_mods(a: &UiAction) -> bool {
                 | Action::Select(_)
                 | Action::PickSpelling(_)
                 | Action::Edit(_)
-        ) | UiAction::Paste(_)
+        ) | UiAction::CopySelection { .. }
+            | UiAction::Paste(_)
             | UiAction::Voice
             | UiAction::VoiceBall
             | UiAction::Hide
@@ -1929,17 +1952,25 @@ impl View for KeyboardView {
             let mut fired: Option<bool> = None;
             if t.long_at.is_some_and(|d| d <= now) {
                 t.long_at = None;
-                if let (Mode::Press, Target::ClipGrid(Some(pos))) = (&t.mode, &t.target) {
+                if let (Mode::Press, Target::ClipGrid(Some(id))) = (&t.mode, &t.target) {
                     // Long-press a clipboard card: show its 固定 / 删除 buttons.
-                    self.clip_menu = self.clip_panel_order().get(*pos).and_then(|&i| self.clips.get(i)).map(|c| c.id);
+                    self.clip_menu = self.clips.iter().find(|c| c.id == *id).map(|c| c.id);
                     t.consumed = true;
                     r.repaint = true;
                 } else if let (Mode::Press, Target::Key(k) | Target::Bar(k)) = (&t.mode, &t.target) {
-                    if k.action == KeyAction::Space {
-                        t.mode = Mode::Trackpad { acc_x: 0.0, acc_y: 0.0, lx: t.x, ly: t.y, lt: now };
-                        self.pad_select = false;
-                        self.pad_selected = false;
+                    if k.action == KeyAction::Space || k.action.hold_selects() {
+                        if self.trackpad_active() || k.action.hold_selects() && self.composing() {
+                            t.consumed = true;
+                        } else {
+                            let pad = if k.action == KeyAction::Space { PadMode::Cursor } else { PadMode::SelectAll };
+                            t.mode = Mode::Trackpad { pad, acc_x: 0.0, acc_y: 0.0, lx: t.x, ly: t.y, lt: now };
+                        }
+                        r.repaint = true;
+                    } else if k.action.hold_pastes() {
                         self.selecting = false;
+                        self.clip_menu = None;
+                        self.set_panel(Panel::Clipboard);
+                        t.consumed = true;
                         r.repaint = true;
                     } else if self.pc && matches!(k.action, KeyAction::Mod(Modifier::Shift | Modifier::Ctrl | Modifier::Alt)) {
                         // 电脑键盘: a long-pressed modifier is really held down until released.
