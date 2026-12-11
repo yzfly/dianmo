@@ -176,6 +176,7 @@ mod win {
         let opts = HostOptions {
             start_visible: !hidden,
             appbar: settings.appbar,
+            floating_keyboard: settings.floating_keyboard,
             tray_tip,
             ball_pos,
             edge_handle: crate::app::ball_wanted(&settings),

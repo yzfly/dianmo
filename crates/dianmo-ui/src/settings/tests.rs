@@ -272,6 +272,17 @@ fn tapping_elsewhere_closes_confirmation() {
 }
 
 #[test]
+fn floating_keyboard_switch_toggles_both_ways() {
+    let mut t = T::new(960.0, 680.0);
+    t.v.set_page(Page::Keyboard);
+    for on in [true, false] {
+        t.tap("floating_keyboard");
+        assert_eq!(t.take_actions(), vec![SettingsAction::SetFloatingKeyboard(on)]);
+        assert_eq!(t.v.model().floating_keyboard, on);
+    }
+}
+
+#[test]
 fn slider_drag_sends_value_on_release() {
     let mut t = T::new(960.0, 680.0);
     t.v.set_page(Page::Keyboard);

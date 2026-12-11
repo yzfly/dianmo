@@ -13,7 +13,7 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering};
 
-use dianmo_ui::{PointerEvent, PointerPhase, Response, UiAction, View};
+use dianmo_ui::{Color, PointerEvent, PointerPhase, Rect, Response, UiAction, View};
 use windows::Win32::Foundation::{FALSE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, EndPaint, GetMonitorInfoW, InvalidateRect, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromWindow,
@@ -43,6 +43,7 @@ use windows::core::{PCWSTR, Result, w};
 use crate::appbar::{ABN_FULLSCREENAPP, ABN_POSCHANGED, ABN_STATECHANGE, AppBar};
 use crate::canvas::Renderer;
 use crate::clock::now_ms;
+use crate::floating::{FloatBounds, compact_width};
 use crate::handle::{BallEvent, BallPos, BallState, EdgeHandle};
 use crate::taskbar::{self, BottomTaskbar};
 use crate::tray::{self, Choice, Tray, TrayItem};
@@ -71,6 +72,7 @@ const CMD_REAP: usize = 9;
 const CMD_TRAY_BADGE_ON: usize = 10;
 const CMD_TRAY_BADGE_OFF: usize = 11;
 
+const GRIP_DIP: f32 = 32.0;
 const TIMER_ID: usize = 1;
 /// Fires once the keyboard has been hidden for [`TRIM_AFTER_MS`]: the renderer's device and
 /// surfaces are released (memory) until it is shown again.
@@ -112,6 +114,8 @@ pub struct HostOptions {
     /// Reserve the screen strip under the keyboard (AppBar) while visible. Toggleable at runtime
     /// from the tray menu or [`HostControl::set_appbar`].
     pub appbar: bool,
+    /// Use a compact movable keyboard instead of docking it to the bottom of the screen.
+    pub floating_keyboard: bool,
     /// Notification-area icon (tap = show/hide, menu = AppBar switch and 退出).
     pub tray: bool,
     /// Floating ball on a screen edge while the keyboard is hidden ([`App::on_ball`]; by default
@@ -143,6 +147,7 @@ impl Default for HostOptions {
         Self {
             start_visible: true,
             appbar: true,
+            floating_keyboard: false,
             tray: true,
             edge_handle: true,
             tray_tip: "点墨 · 触屏输入法".to_owned(),
@@ -230,6 +235,7 @@ type ViewUpdate = Box<dyn FnOnce(&mut dyn View) -> Response>;
 pub(crate) struct Requests {
     visible: Option<bool>,
     appbar: Option<bool>,
+    floating_keyboard: Option<bool>,
     quit: bool,
     ball_state: Option<BallState>,
     /// Keep the ball out of the screen edge for this many ms.
@@ -254,6 +260,7 @@ impl Requests {
     fn is_empty(&self) -> bool {
         self.visible.is_none()
             && self.appbar.is_none()
+            && self.floating_keyboard.is_none()
             && !self.quit
             && self.ball_state.is_none()
             && self.reveal_ball.is_none()
@@ -303,6 +310,11 @@ impl HostControl {
     pub fn set_appbar(&mut self, on: bool) {
         self.appbar = on;
         self.req.appbar = Some(on);
+    }
+
+    /// Switch the window between its dock and its movable compact size.
+    pub fn set_floating_keyboard(&mut self, floating: bool) {
+        self.req.floating_keyboard = Some(floating);
     }
 
     pub fn appbar_enabled(&self) -> bool {
@@ -493,6 +505,10 @@ pub(crate) struct Host {
     /// Client size in px and the DPI the view was last resized for.
     sized: (i32, i32, u32),
     down: Vec<u32>,
+    float_bounds: Option<FloatBounds>,
+    float_origin: Option<(i32, i32)>,
+    /// Pointer ID and client-pixel offset at which the grip was grabbed.
+    grip_drag: Option<(u32, POINT)>,
     tray: Option<Tray>,
     handle: Option<EdgeHandle>,
     paint_failures: u32,
@@ -662,6 +678,9 @@ pub fn run_with(view: Box<dyn View>, app: Box<dyn App>, opts: HostOptions) -> Re
                 docked: (0.0, 0.0),
                 sized: (0, 0, 0),
                 down: Vec::new(),
+                float_bounds: None,
+                float_origin: None,
+                grip_drag: None,
                 tray,
                 handle,
                 paint_failures: 0,
@@ -892,15 +911,30 @@ impl Host {
         self.sized = (w, h, self.dpi);
         let s = self.scale();
         self.renderer.resize(w.max(0) as u32, h.max(0) as u32, self.dpi as f32);
-        self.view.resize(w as f32 / s, h as f32 / s);
+        self.view.resize(w as f32 / s, self.content_height());
         unsafe {
             let _ = InvalidateRect(Some(self.hwnd), None, false);
         }
     }
 
+    fn content_height(&self) -> f32 {
+        let h = self.sized.1 as f32 / self.scale();
+        if self.opts.floating_keyboard { (h - GRIP_DIP).max(0.0) } else { h }
+    }
+
     fn paint(&mut self) {
+        let grip_y = self.content_height();
+        let width = self.sized.0 as f32 / self.scale();
+        let floating = self.opts.floating_keyboard;
         let view = &mut self.view;
-        match self.renderer.render(|canvas| view.paint(canvas)) {
+        match self.renderer.render(|canvas| {
+            view.paint(canvas);
+            if floating {
+                let w = width.min(56.0);
+                let rect = Rect::new((width - w) / 2.0, grip_y + (GRIP_DIP - 5.0) / 2.0, w, 5.0);
+                canvas.fill_rect(rect, 2.5, Color::rgb(128, 128, 128));
+            }
+        }) {
             Ok(true) => self.paint_failures = 0,
             // Device lost: resources dropped, draw again with new ones.
             Ok(false) | Err(_) => {
@@ -919,6 +953,9 @@ fn merge_requests(into: &mut Requests, r: Requests) {
     }
     if r.appbar.is_some() {
         into.appbar = r.appbar;
+    }
+    if r.floating_keyboard.is_some() {
+        into.floating_keyboard = r.floating_keyboard;
     }
     into.quit |= r.quit;
     if r.ball_state.is_some() {
@@ -990,8 +1027,8 @@ pub(crate) fn apply(mut req: Requests) {
                 }
             });
         }
-        if let Some(on) = next_req.appbar {
-            set_appbar(on);
+        if next_req.appbar.is_some() || next_req.floating_keyboard.is_some() {
+            set_placement(next_req.appbar, next_req.floating_keyboard);
         }
         if let Some(on) = next_req.ball_enabled {
             set_ball_enabled(on);
@@ -1051,18 +1088,22 @@ fn set_ball_enabled(on: bool) {
     }
 }
 
-fn set_appbar(on: bool) {
-    let Some((visible, was)) = with(|h| {
-        let was = h.appbar_on;
-        h.appbar_on = on;
-        (h.visible, was)
-    }) else {
-        return;
-    };
-    if was == on || !visible {
+fn set_placement(appbar: Option<bool>, floating: Option<bool>) {
+    let Some((visible, reserve, changed)) = with(|h| {
+        let previous = (h.appbar_on, h.opts.floating_keyboard);
+        h.appbar_on = appbar.unwrap_or(h.appbar_on);
+        h.opts.floating_keyboard = floating.unwrap_or(h.opts.floating_keyboard);
+        if h.opts.floating_keyboard != previous.1 {
+            h.grip_drag = None;
+            // Even if window size and DPI match, the view gains or loses the grip strip.
+            h.sized.2 = 0;
+        }
+        (h.visible, h.appbar_on && !h.opts.floating_keyboard, previous != (h.appbar_on, h.opts.floating_keyboard))
+    }) else { return };
+    if !changed || !visible {
         return;
     }
-    if on {
+    if reserve {
         appbar_op(|ab, hwnd| ab.register(hwnd, WM_APP_APPBAR));
     } else {
         appbar_op(|ab, hwnd| ab.remove(hwnd));
@@ -1071,7 +1112,7 @@ fn set_appbar(on: bool) {
 }
 
 fn set_visible(visible: bool) -> Requests {
-    let Some((hwnd, was, appbar_on, demoted)) = with(|h| (h.hwnd, h.visible, h.appbar_on, h.demoted)) else {
+    let Some((hwnd, was, appbar_on, demoted)) = with(|h| (h.hwnd, h.visible, h.appbar_on && !h.opts.floating_keyboard, h.demoted)) else {
         return Requests::default();
     };
     if was == visible {
@@ -1104,6 +1145,7 @@ fn set_visible(visible: bool) -> Requests {
     } else {
         if let Some(r) = with(|h| {
             h.visible = false;
+            h.grip_drag = None;
             h.demoted = false;
             unsafe {
                 let _ = KillTimer(Some(h.hwnd), TIMER_ID);
@@ -1141,11 +1183,10 @@ unsafe extern "system" fn taskbar_moved(
     }
 }
 
-/// Docks the window at the bottom of its monitor (AppBar-negotiated when registered), sizes it
-/// for the view, and places the edge handle when hidden.
+/// Sizes and places the floating or docked keyboard, and places its edge handle when hidden.
 fn layout() {
-    let Some((hwnd, visible, registered, max_frac, demoted, fullscreen)) = with(|h| {
-        (h.hwnd, h.visible, h.appbar.is_registered(), h.opts.max_height_fraction, h.demoted, h.fullscreen)
+    let Some((hwnd, visible, registered, max_frac, demoted, fullscreen, floating)) = with(|h| {
+        (h.hwnd, h.visible, h.appbar.is_registered(), h.opts.max_height_fraction, h.demoted, h.fullscreen, h.opts.floating_keyboard)
     }) else {
         return;
     };
@@ -1158,7 +1199,8 @@ fn layout() {
         let dpi = monitor_dpi(hwnd);
         let scale = dpi as f32 / 96.0;
         let base = if registered { mi.rcMonitor } else { mi.rcWork };
-        let width = base.right - base.left;
+        let work_width = base.right - base.left;
+        let width = if floating { compact_width(work_width, scale) } else { work_width };
         let max_h = ((mi.rcMonitor.bottom - mi.rcMonitor.top) as f32 * max_frac.clamp(0.1, 1.0)) as i32;
         let Some(pref) = with(|h| {
             h.dpi = dpi;
@@ -1171,15 +1213,24 @@ fn layout() {
         }) else {
             return;
         };
+        let pref = if floating { pref + GRIP_DIP } else { pref };
+        let max_h = if floating { max_h.min(base.bottom - base.top) } else { max_h };
         let height = ((pref * scale).round() as i32).clamp(1, max_h.max(1));
-        let tray = if visible { taskbar::on_monitor(mon) } else { None };
+        let tray = if visible && !floating { taskbar::on_monitor(mon) } else { None };
         with(|h| {
             if h.taskbar_watch.as_ref().map(|watch| watch.hwnd) != tray {
                 h.taskbar_watch = tray.and_then(|hwnd| taskbar::Watch::new(hwnd, Some(taskbar_moved)));
             }
         });
         let taskbar = tray.and_then(|hwnd| BottomTaskbar::measure(hwnd, mi.rcMonitor));
-        let rect = if registered {
+        let rect = if floating {
+            let bounds = FloatBounds { left: base.left, top: base.top, right: base.right, bottom: base.bottom };
+            let Some((left, top)) = with(|h| {
+                h.float_bounds = Some(bounds);
+                bounds.position(width, height, h.float_origin)
+            }) else { return };
+            RECT { left, top, right: left + width, bottom: top + height }
+        } else if registered {
             appbar_op(|ab, hwnd| ab.place_bottom(hwnd, mi.rcMonitor, height, taskbar)).unwrap_or_default()
         } else {
             let bottom = taskbar.map_or(base.bottom, |bar| bar.dock_bottom(base.bottom));
@@ -1296,6 +1347,44 @@ fn set_fullscreen(on: bool) {
     }
 }
 
+/// Consume touches that started on the grip. Other pointers continue through the keyboard view.
+fn grip_pointer(hwnd: HWND, msg: u32, id: u32, flags: usize, client: POINT, screen: POINT) -> bool {
+    let mut move_to = None;
+    let handled = with(|h| {
+        if !h.opts.floating_keyboard {
+            return false;
+        }
+        if msg == WM_POINTERDOWN && client.y as f32 >= h.content_height() * h.scale() {
+            if h.grip_drag.is_none() {
+                h.grip_drag = Some((id, client));
+            }
+            return true;
+        }
+        let Some((owner, offset)) = h.grip_drag else { return false };
+        if owner != id {
+            return false;
+        }
+        if msg != WM_POINTERCAPTURECHANGED && flags & POINTER_MESSAGE_FLAG_CANCELED == 0
+            && let Some(bounds) = h.float_bounds
+        {
+            let desired = (screen.x - offset.x, screen.y - offset.y);
+            let origin = bounds.position(h.sized.0, h.sized.1, Some(desired));
+            h.float_origin = Some(origin);
+            move_to = Some(origin);
+        }
+        if msg != WM_POINTERUPDATE || flags & POINTER_MESSAGE_FLAG_CANCELED != 0 {
+            h.grip_drag = None;
+        }
+        true
+    }).unwrap_or(false);
+    if let Some((x, y)) = move_to {
+        unsafe {
+            let _ = SetWindowPos(hwnd, None, x, y, 0, 0, SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOSIZE);
+        }
+    }
+    handled
+}
+
 extern "system" fn keyboard_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         match msg {
@@ -1309,14 +1398,19 @@ extern "system" fn keyboard_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             WM_POINTERDOWN | WM_POINTERUPDATE | WM_POINTERUP | WM_POINTERCAPTURECHANGED => {
                 let id = (wp.0 & 0xFFFF) as u32;
                 let flags = (wp.0 >> 16) & 0xFFFF;
-                let mut pt = POINT { x: (lp.0 & 0xFFFF) as u16 as i16 as i32, y: ((lp.0 >> 16) & 0xFFFF) as u16 as i16 as i32 };
+                let screen = POINT { x: (lp.0 & 0xFFFF) as u16 as i16 as i32, y: ((lp.0 >> 16) & 0xFFFF) as u16 as i16 as i32 };
+                let mut pt = screen;
                 let _ = ScreenToClient(hwnd, &mut pt);
                 let mut kind = POINTER_INPUT_TYPE(0);
                 let is_mouse = msg != WM_POINTERCAPTURECHANGED && GetPointerType(id, &mut kind).is_ok() && kind == PT_MOUSE;
                 if is_mouse && msg == WM_POINTERDOWN {
                     SetCapture(hwnd);
                 }
-                let req = with(|h| h.pointer(msg, id, flags, pt));
+                let req = if grip_pointer(hwnd, msg, id, flags, pt, screen) {
+                    None
+                } else {
+                    with(|h| h.pointer(msg, id, flags, pt))
+                };
                 if is_mouse && msg == WM_POINTERUP && GetCapture() == hwnd {
                     let _ = ReleaseCapture();
                 }
@@ -1360,7 +1454,7 @@ extern "system" fn keyboard_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                 LRESULT(0)
             }
             WM_DPICHANGED => {
-                // We dock ourselves; ignore the suggested rectangle.
+                // Recompute the keyboard size and position from its monitor at the new DPI.
                 with(|h| h.dpi = (wp.0 & 0xFFFF) as u32);
                 post_cmd(hwnd, CMD_LAYOUT);
                 LRESULT(0)

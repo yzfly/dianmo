@@ -15,6 +15,8 @@
 //! ball's geometry, unit-tested there) so the workspace still builds and tests on Linux.
 
 mod ball_geom;
+#[cfg(any(windows, test))]
+mod floating;
 #[cfg(windows)]
 mod appbar;
 #[cfg(windows)]

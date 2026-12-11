@@ -152,6 +152,9 @@ fn keyboard(m: &SettingsModel) -> Vec<Block> {
         group(
             "尺寸与布局",
             vec![
+                Row::new("floating_keyboard", "悬浮键盘")
+                    .desc("使用紧凑键盘，拖动底部横条即可移动。关闭后键盘停靠在屏幕底部")
+                    .switch(m.floating_keyboard, A::SetFloatingKeyboard),
                 Row::new("height", "键盘高度").desc("觉得按键太小或挡住内容时调整").control(Control::Slider(SliderSpec {
                     value: m.keyboard_height,
                     min: 0.7,

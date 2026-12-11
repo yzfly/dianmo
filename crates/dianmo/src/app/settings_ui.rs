@@ -363,6 +363,10 @@ impl DianmoApp {
                 r
             }
             A::SetLayout(l) => self.set_layout(l, view, host),
+            A::SetFloatingKeyboard(on) => {
+                host.set_floating_keyboard(on);
+                Response::none()
+            }
             A::SetKeyboardHeight(h) => self.apply_height(h, view, host),
             A::SetEditArea(on) => repaint_if(keyboard_view(view).is_some_and(|kv| kv.set_edit_area(on))),
             A::SetT9Side(side) => repaint_if(keyboard_view(view).is_some_and(|kv| kv.set_t9_side(side))),
@@ -617,6 +621,7 @@ impl DianmoApp {
         r = merge(r, self.apply_shuangpin(self.settings.shuangpin, view));
         self.apply_fuzzy(host);
         host.set_appbar(self.settings.appbar);
+        host.set_floating_keyboard(self.settings.floating_keyboard);
         self.sync_focus_watch(host);
         r = merge(r, self.set_input_mode(self.settings.input_mode, view, host));
         let layout = prefs::layout_choice(&self.settings);
