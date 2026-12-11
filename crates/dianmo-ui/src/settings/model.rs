@@ -439,6 +439,7 @@ pub struct SettingsModel {
 
     // ---- 键盘
     pub layout: LayoutChoice,
+    pub floating_keyboard: bool,
     /// 0.7..=1.5
     pub keyboard_height: f32,
     /// Landscape: edit area (撤销、复制、粘贴…) on the right.
@@ -511,6 +512,7 @@ impl Default for SettingsModel {
             admin_task: Status::default(),
             reserve_space: true,
             layout: LayoutChoice::Pinyin,
+            floating_keyboard: false,
             keyboard_height: 1.0,
             edit_area: true,
             t9_side: Side::Right,
@@ -575,6 +577,7 @@ pub enum SettingsAction {
     ResetDefaults,
     // 键盘
     SetLayout(LayoutChoice),
+    SetFloatingKeyboard(bool),
     SetKeyboardHeight(f32),
     SetEditArea(bool),
     SetT9Side(Side),
@@ -649,6 +652,7 @@ impl SettingsModel {
             A::SetTheme(v) => set(&mut self.theme, v),
             A::SetReserveSpace(v) => set(&mut self.reserve_space, v),
             A::SetLayout(v) => set(&mut self.layout, v),
+            A::SetFloatingKeyboard(v) => set(&mut self.floating_keyboard, v),
             A::SetKeyboardHeight(v) => set(&mut self.keyboard_height, v.clamp(0.7, 1.5)),
             A::SetEditArea(v) => set(&mut self.edit_area, v),
             A::SetT9Side(v) => set(&mut self.t9_side, v),

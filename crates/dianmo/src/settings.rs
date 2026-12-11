@@ -28,6 +28,7 @@ pub struct Settings {
     pub chinese: bool,
     /// Reserve screen space under the keyboard (AppBar).
     pub appbar: bool,
+    pub floating_keyboard: bool,
     /// Mirrors the task's logon trigger / the `HKCU\...\Run` entry (the system is the source of
     /// truth).
     pub autostart: bool,
@@ -96,6 +97,7 @@ impl Default for Settings {
             theme: ThemeChoice::System,
             chinese: true,
             appbar: true,
+            floating_keyboard: false,
             autostart: false,
             height: 1.0,
             auto_show: true,
@@ -214,6 +216,7 @@ impl Settings {
                 "theme" => s.theme = lookup(&THEMES, v).unwrap_or(s.theme),
                 "chinese" => s.chinese = parse_bool(v).unwrap_or(s.chinese),
                 "appbar" => s.appbar = parse_bool(v).unwrap_or(s.appbar),
+                "floating_keyboard" => s.floating_keyboard = parse_bool(v).unwrap_or(s.floating_keyboard),
                 "autostart" => s.autostart = parse_bool(v).unwrap_or(s.autostart),
                 "auto_show" => s.auto_show = parse_bool(v).unwrap_or(s.auto_show),
                 "auto_show_click" => s.auto_show_click = lookup(&AUTO_SHOW_CLICKS, v).unwrap_or(s.auto_show_click),
@@ -299,6 +302,7 @@ impl Settings {
         let _ = writeln!(out, "theme={}", name_of(&THEMES, self.theme));
         let _ = writeln!(out, "chinese={}", self.chinese);
         let _ = writeln!(out, "appbar={}", self.appbar);
+        let _ = writeln!(out, "floating_keyboard={}", self.floating_keyboard);
         let _ = writeln!(out, "autostart={}", self.autostart);
         let _ = writeln!(out, "auto_show={}", self.auto_show);
         let _ = writeln!(out, "auto_show_click={}", name_of(&AUTO_SHOW_CLICKS, self.auto_show_click));
@@ -383,6 +387,7 @@ mod tests {
             theme: ThemeChoice::Dark,
             chinese: false,
             appbar: false,
+            floating_keyboard: true,
             autostart: true,
             height: 1.25,
             auto_show: false,
@@ -440,6 +445,7 @@ mod tests {
         assert_eq!(Settings::parse("auto_show_click=bogus").auto_show_click, AutoShowClick::Single);
         assert!(s.edit_area, "default on");
         assert_eq!(s.t9_side, Side::Right);
+        assert!(!s.floating_keyboard, "existing configurations stay docked");
         assert_eq!(Settings::parse("t9_side=bogus").t9_side, Side::Right);
         assert!(!Settings::parse("edit_area=off").edit_area);
         assert_eq!(s.saved_tabtip, None);
@@ -504,6 +510,7 @@ mod tests {
             autostart: true,
             onboarded: true,
             height: 1.3,
+            floating_keyboard: true,
             theme: ThemeChoice::Dark,
             ball: Some((true, 0.4)),
             saved_tabtip: Some((Some(1), None)),
@@ -512,6 +519,7 @@ mod tests {
         s.reset_preferences();
         assert!(s.autostart && s.onboarded);
         assert_eq!(s.height, 1.0);
+        assert!(!s.floating_keyboard);
         assert_eq!(s.theme, ThemeChoice::System);
         assert_eq!(s.ball, Some((true, 0.4)));
         assert_eq!(s.saved_tabtip, Some((Some(1), None)));

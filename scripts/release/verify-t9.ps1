@@ -19,6 +19,13 @@ public static class T9Window {
     [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr hwnd, uint cmd);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hwnd, int how);
+    [DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr hwnd, uint msg, IntPtr wp, IntPtr lp);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);
+    public static void Topmost(IntPtr hwnd, bool on) {
+        if (!SetWindowPos(hwnd, new IntPtr(on ? -1 : -2), 0, 0, 0, 0, 0x13))
+            throw new Exception("Could not change z-order of test window " + hwnd);
+    }
     [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref GuiInfo gui);
     [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr hwnd, ref Point p);
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
@@ -46,26 +53,75 @@ public static class T9Window {
 $profileDir = Join-Path $env:APPDATA "Dianmo-$Instance"
 $settings = Join-Path $profileDir 'settings.ini'
 $keymap = Join-Path $profileDir 'verify-t9-keymap.txt'
+$settingsMap = Join-Path $profileDir 'verify-t9-settings.txt'
 $log = Join-Path $profileDir 'dianmo.log'
 $previous = if (Test-Path $settings) { [IO.File]::ReadAllBytes($settings) }
 $engineStarts = @(Select-String $log -Pattern 'librime [0-9.]+ started in').Count
 $app = $editorProcess = $null
 $oldDpi = [T9Window]::SetThreadDpiAwarenessContext([IntPtr](-4))
+function Read-Keys {
+  $keys = @{}
+  foreach ($line in (Get-Content $keymap -ErrorAction SilentlyContinue)) {
+    if ($line -match '^(t9_[1-9]) ([0-9.]+) ([0-9.]+)$') { $keys[$Matches[1]] = @([double]$Matches[2], [double]$Matches[3]) }
+  }
+  $keys
+}
+function Format-Bounds($r) { "($($r.left),$($r.top))-($($r.right),$($r.bottom))" }
+function Keyboard-Rect {
+  $bounds = [T+RECT]::new()
+  if (-not [T]::GetWindowRect($keyboard, [ref]$bounds)) { throw 'Test keyboard window unavailable' }
+  $bounds
+}
+function Wait-For($Check, $Description) {
+  $until = [DateTime]::UtcNow.AddSeconds(5)
+  do {
+    if (& $Check) { return }
+    Start-Sleep -Milliseconds 40
+  } while ([DateTime]::UtcNow -lt $until)
+  throw "Timed out waiting for $Description"
+}
+function Toggle-Floating([bool]$enable) {
+  # The test editor can cover the settings sidebar when this background process opens Settings.
+  [void][T9Window]::ShowWindow($form, 0) # SW_HIDE
+  [void][T]::PostMessage($keyboard, 0x8001, 2, 0)
+  Wait-For { -not [T]::IsWindowVisible($keyboard) } 'keyboard to hide'
+  Remove-Item $settingsMap -ErrorAction SilentlyContinue
+  Start-Process $Exe -ArgumentList "--settings --no-elevate --instance $Instance" -Wait
+  foreach ($control in '键盘', 'floating_keyboard') {
+    $pattern = '^' + [regex]::Escape($control) + "`t"
+    Wait-For {
+      (Test-Path -LiteralPath $settingsMap) -and (Select-String -LiteralPath $settingsMap -Pattern $pattern -Quiet)
+    } "settings control $control"
+    $row = (Select-String $settingsMap -Pattern $pattern).Line -split "`t"
+    $panel = [T]::FindOf('DianmoAppWindow', $app.Id)
+    [T9Window]::Topmost($panel, $true)
+    [void][T9Window]::SetForegroundWindow($panel)
+    $point = [T9Window]::KeyPoint($panel, [double]$row[1], [double]$row[2])
+    [T]::Click($point[0], $point[1])
+  }
+  $value = $enable.ToString().ToLowerInvariant()
+  Wait-For { Select-String $settings -Pattern "^floating_keyboard=$value$" -Quiet } "floating_keyboard=$value"
+  [void][T]::PostMessage($panel, 0x10, 0, 0)
+  Wait-For { -not [T]::IsWindowVisible($panel) } 'settings to close'
+  [void][T]::PostMessage($keyboard, 0x8001, 1, 0)
+  Wait-For { [T]::IsWindowVisible($keyboard) } 'keyboard to reappear'
+}
 try {
-  Set-Content $settings -Encoding ascii -Value @('schema=t9', 'onboarded=true', 'auto_show=false', 'appbar=false', 'auto_update=false')
+  $originalWork = [T]::Work()
+  # Exercise the AppBar on disposable runners. Keep personal machines' work areas untouched.
+  $reserveSpace = ($env:RUNNER_ENVIRONMENT -eq 'github-hosted').ToString().ToLowerInvariant()
+  Set-Content $settings -Encoding ascii -Value @('schema=t9', 'onboarded=true', 'auto_show=false', "appbar=$reserveSpace", 'auto_update=false')
   $start = [Diagnostics.ProcessStartInfo]::new($Exe, "--no-elevate --instance $Instance")
   $start.UseShellExecute = $false
   $start.Environment['DIANMO_KEYMAP'] = $keymap
-  $start.Environment['DIANMO_NO'] = 'focus,clipboard,ball'
+  $start.Environment['DIANMO_SETTINGSMAP'] = $settingsMap
+  $start.Environment['DIANMO_NO'] = 'focus,clipboard,ball,settings-checks'
   $app = [Diagnostics.Process]::Start($start)
   $deadline = [DateTime]::UtcNow.AddSeconds(25)
   do {
     if ($app.HasExited) { throw 'Test keyboard exited before becoming ready' }
     $keyboard = [T]::FindOf('DianmoKeyboard', $app.Id)
-    $keys = @{}
-    foreach ($line in (Get-Content $keymap -ErrorAction SilentlyContinue)) {
-      if ($line -match '^(t9_[1-9]) ([0-9.]+) ([0-9.]+)$') { $keys[$Matches[1]] = @([double]$Matches[2], [double]$Matches[3]) }
-    }
+    $keys = Read-Keys
     $started = @(Select-String $log -Pattern 'librime [0-9.]+ started in').Count -gt $engineStarts
     if ($keyboard -ne [IntPtr]::Zero -and $keys.Count -eq 9 -and $started) { break }
     Start-Sleep -Milliseconds 80
@@ -77,7 +133,6 @@ try {
 Add-Type -AssemblyName System.Windows.Forms
 $form = New-Object Windows.Forms.Form
 $form.Text = $env:DIANMO_TEST_EDITOR
-$form.TopMost = $true
 $form.StartPosition = 'Manual'
 $form.Left = 24
 $form.Top = 24
@@ -106,13 +161,19 @@ $form.Add_Shown({ $form.Activate(); [void]$edit.Focus() })
     Start-Sleep -Milliseconds 50
   } while ([DateTime]::UtcNow -lt $deadline)
   if (-not $edit -or -not [T]::IsWindowVisible($edit)) { throw 'Editor did not create its textbox' }
-  [void][T9Window]::SetForegroundWindow($form)
-  if (-not [T9Window]::Focused($edit)) {
-    $click = [T9Window]::EditorClickPoint($edit)
-    [T]::Click($click[0], $click[1])
+  function Focus-Editor {
+    [void][T9Window]::ShowWindow($form, 5) # SW_SHOW
+    [T9Window]::Topmost($form, $true)
+    [void][T9Window]::SetForegroundWindow($form)
+    if (-not [T9Window]::Focused($edit)) {
+      $click = [T9Window]::EditorClickPoint($edit)
+      [T]::Click($click[0], $click[1])
+    }
+    $deadline = [DateTime]::UtcNow.AddSeconds(3)
+    while (-not [T9Window]::Focused($edit) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 30 }
+    [T9Window]::Topmost($form, $false)
   }
-  $deadline = [DateTime]::UtcNow.AddSeconds(3)
-  while (-not [T9Window]::Focused($edit) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 30 }
+  Focus-Editor
   function Assert-EditorFocus {
     if (-not [T9Window]::Focused($edit)) { throw "Test textbox HWND $edit did not retain foreground focus (foreground $([T]::GetForegroundWindow()), expected $form)" }
   }
@@ -176,6 +237,58 @@ $form.Add_Shown({ $form.Activate(); [void]$edit.Focus() })
   Send-KeyGesture 2 600 (0.8 * $row)
   Assert-Typed '你好2a'
   Write-Host 'Installed T9 keyboard typed [你好2a] in the test editor'
+
+  $docked = Keyboard-Rect
+  $dockedWork = [T]::Work()
+  Toggle-Floating $true
+  $floating = Keyboard-Rect
+  Wait-For { ([T]::Work()).Equals($originalWork) } 'the full work area in floating mode'
+  $area = [T]::Work()
+  $width = $floating.right - $floating.left
+  $height = $floating.bottom - $floating.top
+  if ($width -ge ($docked.right - $docked.left)) { throw "Floating keyboard is not compact: $(Format-Bounds $floating)" }
+  Focus-Editor
+  Assert-EditorFocus
+  # Clicking the restored editor can place its caret in the middle of the previous test text.
+  $endOfText = [IntPtr]([T]::Text($edit).Length)
+  [void][T9Window]::SendMessageW($edit, 0xB1, $endOfText, $endOfText) # EM_SETSEL
+  $scale = [T]::GetDpiForWindow($keyboard) / 96.0
+  $grip = [T9Window]::KeyPoint($keyboard, $width / (2 * $scale), $height / $scale - 16)
+  # Move toward the opposite side and keep every injected touch inside the work area.
+  $left = if ($floating.left - $area.left -gt ($area.right - $floating.right)) { $area.left } else { $area.right - $width }
+  $top = if ($floating.top - $area.top -gt ($area.bottom - $floating.bottom)) { $area.top } else { $area.bottom - $height }
+  $end = @([int]($grip[0] + $left - $floating.left), [int]($grip[1] + $top - $floating.top))
+  Send-TouchFrame $grip 0x10006
+  try {
+    Start-Sleep -Milliseconds 60
+    Send-TouchFrame $end 0x20006
+    Start-Sleep -Milliseconds 60
+    Send-TouchFrame $end 0x40000
+  } catch {
+    try { Send-TouchFrame $end 0x48000 } catch {}
+    throw
+  }
+  Wait-For {
+    $moved = Keyboard-Rect
+    [Math]::Abs($moved.left - $left) -le 2 -and [Math]::Abs($moved.top - $top) -le 2
+  } 'keyboard to follow the grip horizontally and vertically'
+  Assert-EditorFocus
+  $keys = Read-Keys
+  foreach ($digit in 6, 4, 4, 2, 6) { Send-KeyGesture $digit }
+  Send-KeyGesture 5 600
+  Assert-Typed '你好2a你好5'
+  $moved = Keyboard-Rect
+  Toggle-Floating $false
+  Wait-For { ([T]::Work()).Equals($dockedWork) } 'the original docked work area'
+  $restored = Keyboard-Rect
+  if ($restored.left -ne $docked.left -or $restored.right -ne $docked.right -or $restored.bottom -ne $docked.bottom) {
+    throw "Could not restore docking: $(Format-Bounds $restored), expected $(Format-Bounds $docked)"
+  }
+  Write-Host "Floating T9 moved from $(Format-Bounds $floating) to $(Format-Bounds $moved); typed 你好5 into the original editor and restored docking"
+} catch {
+  Get-Content -LiteralPath $settingsMap -TotalCount 8 -ErrorAction SilentlyContinue | Out-Host
+  Get-Content -LiteralPath $log -Tail 24 -ErrorAction SilentlyContinue | Out-Host
+  throw
 } finally {
   try {
     if ($editorProcess -and -not $editorProcess.HasExited) {
@@ -190,6 +303,6 @@ $form.Add_Shown({ $form.Activate(); [void]$edit.Focus() })
     if ($oldDpi -ne [IntPtr]::Zero) { [void][T9Window]::SetThreadDpiAwarenessContext($oldDpi) }
     if ($null -ne $previous) { [IO.File]::WriteAllBytes($settings, $previous) }
     else { Remove-Item $settings -ErrorAction SilentlyContinue }
-    Remove-Item $keymap -ErrorAction SilentlyContinue
+    Remove-Item $keymap, $settingsMap -ErrorAction SilentlyContinue
   }
 }
