@@ -81,7 +81,9 @@ function Toggle-Floating([bool]$enable) {
   Start-Process $Exe -ArgumentList "--settings --no-elevate --instance $Instance" -Wait
   foreach ($control in '键盘', 'floating_keyboard') {
     $pattern = '^' + [regex]::Escape($control) + "`t"
-    Wait-For { Select-String $settingsMap -Pattern $pattern -Quiet -ErrorAction SilentlyContinue } "settings control $control"
+    Wait-For {
+      (Test-Path -LiteralPath $settingsMap) -and (Select-String -LiteralPath $settingsMap -Pattern $pattern -Quiet)
+    } "settings control $control"
     $row = (Select-String $settingsMap -Pattern $pattern).Line -split "`t"
     $panel = [T]::FindOf('DianmoAppWindow', $app.Id)
     $point = [T9Window]::KeyPoint($panel, [double]$row[1], [double]$row[2])
@@ -267,6 +269,9 @@ $form.Add_Shown({ $form.Activate(); [void]$edit.Focus() })
     throw "Could not restore docking: $(Format-Bounds $restored), expected $(Format-Bounds $docked)"
   }
   Write-Host "Floating T9 moved from $(Format-Bounds $floating) to $(Format-Bounds $moved); typed 你好5 into the original editor and restored docking"
+} catch {
+  Get-Content -LiteralPath $log -Tail 24 -ErrorAction SilentlyContinue | Out-Host
+  throw
 } finally {
   try {
     if ($editorProcess -and -not $editorProcess.HasExited) {
