@@ -242,6 +242,35 @@ fn backspace_fires_on_press_and_repeats_faster() {
 }
 
 #[test]
+fn backspace_keeps_repeating_during_frequent_contact_updates() {
+    let mut h = H::new();
+    let p = h.at("backspace");
+    h.down(1, p);
+    assert_eq!(h.wait(REPEAT_DELAY_MS), vec![input(Action::Backspace)]);
+    let mut wake = h.t + h.last.timer_ms.unwrap();
+    let start = h.t;
+    let mut last_delete = start;
+    for elapsed in 1..=1000 {
+        h.t = start + elapsed;
+        if elapsed % 8 == 0 {
+            h.ev(1, PointerPhase::Move, p);
+        } else if h.t >= wake {
+            assert_eq!(h.wait(0), vec![input(Action::Backspace)]);
+            last_delete = h.t;
+        } else {
+            continue;
+        }
+        // Win32 replaces an existing timer on SetTimer and enforces a 10 ms minimum.
+        if let Some(ms) = h.last.timer_ms {
+            wake = h.t + ms.max(10);
+        }
+        assert!(h.t - last_delete <= 110, "continuous contact stalled repeat at {elapsed} ms");
+    }
+    assert!(h.up(1, p).is_empty());
+    assert!(h.wait(100).is_empty());
+}
+
+#[test]
 fn backspace_swipe_left_clears_composition() {
     let mut h = H::with(st(true, Schema::Pinyin, "ni hao", NIHAO));
     let (x, y) = h.at("backspace");
