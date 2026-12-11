@@ -701,8 +701,14 @@ impl Metrics {
 
     fn build(w: f32, h: f32, pc: bool) -> Self {
         let wide = is_wide(w);
-        let (pref_row, pref_bar, rows) =
-            if wide { (wide_row(w), wide_bar(w), WIDE_ROWS) } else { (preferred_row(w), bar_height(preferred_row(w)), ROWS) };
+        let (pref_row, pref_bar, rows) = if wide {
+            (wide_row(w), wide_bar(w), WIDE_ROWS)
+        } else {
+            let row = preferred_row(w);
+            // Phone candidate text scales with the key rows, including in the floating keyboard.
+            let bar_scale = if pc { 1.0 } else { (h / preferred_height(w)).max(1.0) };
+            (row, bar_height(row) * bar_scale, ROWS)
+        };
         let bar_h = pref_bar.min(h * 0.18).max(30.0);
         let (bar_h, rows) = if pc { ((bar_h * 0.62).clamp(28.0, 38.0), PC_ROWS) } else { (bar_h, rows) };
         let s0 = pref_row / 64.0;
