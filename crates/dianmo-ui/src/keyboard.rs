@@ -610,6 +610,8 @@ impl KeyboardView {
             "pc" => k.action == KeyAction::PcKeys,
             "pageup" => k.action == KeyAction::PageUp,
             "pagedown" => k.action == KeyAction::PageDown,
+            "joystick" => k.action == KeyAction::CursorJoystick,
+            "retype" => k.action == KeyAction::ClearComposition,
             "backspace" => k.action == KeyAction::Backspace || k.action == KeyAction::Raw(KeyCode::Edit(EditKey::Backspace)),
             "enter" => k.action == KeyAction::Enter || k.action == KeyAction::Raw(KeyCode::Edit(EditKey::Enter)),
             "space" => k.action == KeyAction::Space || k.action == KeyAction::Raw(KeyCode::Char(' ')),
@@ -814,6 +816,18 @@ impl KeyboardView {
             Panel::Clipboard => layout::build_clipboard_panel(&self.m),
         };
         self.keys = built.keys;
+        // A second finger can start composing or change panels while this key is held.
+        // Retire the original gesture as soon as the key at that position changes.
+        for t in &mut self.touches {
+            if let Target::Key(k) = &t.target
+                && matches!(k.action, KeyAction::CursorJoystick | KeyAction::ClearComposition)
+                && !self.keys.iter().any(|new| new.action == k.action && new.cell == k.cell)
+            {
+                t.consumed = true;
+                t.repeat_action = None;
+                t.repeat_at = None;
+            }
+        }
         for k in &mut self.keys {
             match k.action {
                 KeyAction::SelectMode if self.selecting => k.tone = Tone::Active,
@@ -1348,6 +1362,7 @@ impl KeyboardView {
                 }
             }
             (Mode::Press, Target::Key(k)) => match k.action {
+                KeyAction::CursorJoystick => Self::move_joystick(&mut t, dx, dy, e.time_ms, r),
                 KeyAction::Backspace if t.repeat_action == Some(Action::Backspace) => {
                     if dx < -self.clear_threshold(k) {
                         t.mode = Mode::ClearArmed;
@@ -1454,7 +1469,7 @@ impl KeyboardView {
         let Some(i) = self.touches.iter().position(|t| t.id == e.id) else { return };
         let last = &self.touches[i];
         if (matches!(last.mode, Mode::Long { .. } | Mode::Trackpad { .. })
-            || matches!(&last.target, Target::Key(k) | Target::Bar(k) if k.action.touch_edit_hold()))
+            || matches!(&last.target, Target::Key(k) | Target::Bar(k) if k.action.touch_edit_hold() || k.action == KeyAction::CursorJoystick))
             && (last.x, last.y) != (e.x, e.y) {
             self.on_move(e, r);
         }
@@ -1582,6 +1597,32 @@ impl KeyboardView {
 
     fn clear_threshold(&self, k: &Key) -> f32 {
         (k.cell.w * 0.6).clamp(36.0, 90.0)
+    }
+
+    fn move_joystick(t: &mut Touch, dx: f32, dy: f32, now: u64, r: &mut Response) {
+        // Keep the current axis near a diagonal so touch jitter cannot alternate two arrows.
+        let horizontal = match t.repeat_action {
+            Some(Action::Edit(EditKey::Left | EditKey::Right)) => dx.abs() + SLOP / 2.0 >= dy.abs(),
+            Some(Action::Edit(EditKey::Up | EditKey::Down)) => dx.abs() > dy.abs() + SLOP / 2.0,
+            _ => dx.abs() > dy.abs(),
+        };
+        let action = if dx.abs().max(dy.abs()) <= SLOP {
+            None
+        } else if horizontal {
+            Some(Action::Edit(if dx < 0.0 { EditKey::Left } else { EditKey::Right }))
+        } else {
+            Some(Action::Edit(if dy < 0.0 { EditKey::Up } else { EditKey::Down }))
+        };
+        if action == t.repeat_action {
+            return;
+        }
+        t.repeat_at = action.as_ref().map(|_| now + REPEAT_DELAY_MS);
+        t.repeats = 0;
+        if let Some(a) = &action {
+            r.actions.push(UiAction::Input(a.clone()));
+        }
+        t.repeat_action = action;
+        r.repaint = true;
     }
 
     fn cursor_step(&self) -> f32 {
@@ -1724,6 +1765,7 @@ impl KeyboardView {
             KeyAction::Numbers => self.set_panel(Panel::Numbers),
             KeyAction::Back | KeyAction::CollapseCandidates => self.set_panel(Panel::Keys),
             KeyAction::ClearComposition => input(r, Action::ClearComposition),
+            KeyAction::CursorJoystick => {} // Movement fires while held.
             KeyAction::Tab(tab) => self.set_panel(Panel::Symbols(*tab)),
             KeyAction::Voice => {
                 // The engine's hotkey must not combine with our modifiers (电脑键盘: really down).

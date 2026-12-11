@@ -549,6 +549,56 @@ fn t9_digits_and_column() {
 }
 
 #[test]
+fn t9_joystick_moves_repeats_turns_and_stops() {
+    let mut h = H::with(st(true, Schema::T9, "", &[]));
+    let p = h.at("joystick");
+    let arrow = |key| vec![input(Action::Edit(key))];
+    assert!(h.tap_at(p).is_empty());
+    assert!(h.down(1, p).is_empty());
+    assert!(h.mov(1, (p.0 + 2.0, p.1 - 3.0)).is_empty());
+    assert_eq!(h.last.timer_ms, None);
+    assert_eq!(h.mov(1, (p.0 + 20.0, p.1 + 16.0)), arrow(EditKey::Right));
+    assert_eq!(h.last.timer_ms, Some(REPEAT_DELAY_MS));
+    assert!(h.mov(1, (p.0 + 19.0, p.1 + 21.0)).is_empty(), "diagonal jitter");
+    assert_eq!(h.last.timer_ms, None, "keep the armed deadline");
+    assert_eq!(h.wait(REPEAT_DELAY_MS), arrow(EditKey::Right));
+    let next = h.last.timer_ms.unwrap();
+    assert_eq!(h.wait(next), arrow(EditKey::Right));
+    assert_eq!(h.mov(1, (p.0, p.1 + 32.0)), arrow(EditKey::Down));
+    assert_eq!(h.mov(1, (p.0, p.1 - 32.0)), arrow(EditKey::Up));
+    assert!(h.mov(1, p).is_empty());
+    assert!(h.wait(1000).is_empty(), "neutral stops repetition");
+    assert_eq!(h.mov(1, (p.0 - 32.0, p.1)), arrow(EditKey::Left));
+    assert!(h.up(1, (p.0 - 32.0, p.1)).is_empty());
+    assert!(h.wait(1000).is_empty());
+    h.down(1, p);
+    assert_eq!(h.mov(1, (p.0, p.1 - 32.0)), arrow(EditKey::Up));
+    assert!(h.ev(1, PointerPhase::Cancel, p).is_empty());
+    assert!(h.wait(1000).is_empty());
+}
+
+#[test]
+fn t9_joystick_exchanges_places_with_retype_and_retires_the_held_touch() {
+    for (width, side) in [(W, Side::Right), (WIDE, Side::Left), (WIDE, Side::Right)] {
+        let mut h = H::sized(width, st(true, Schema::T9, "", &[]));
+        h.v.set_t9_side(side);
+        let p = h.at("joystick");
+        let left = (p.0 - 30.0, p.1);
+        h.down(1, p);
+        assert_eq!(h.mov(1, left), vec![input(Action::Edit(EditKey::Left))]);
+        h.state(st(true, Schema::T9, "64", &["你"]));
+        assert_eq!(h.v.key_center("joystick"), None);
+        assert_eq!(h.at("retype"), p);
+        assert!(h.wait(1000).is_empty());
+        assert!(h.up(1, left).is_empty());
+        assert_eq!(h.tap_at(p), vec![input(Action::ClearComposition)]);
+        h.state(st(true, Schema::T9, "", &[]));
+        assert_eq!(h.at("joystick"), p);
+        assert!(h.tap_at(p).is_empty());
+    }
+}
+
+#[test]
 fn t9_long_press_types_the_digit_or_the_visible_letter() {
     let groups = ["2abc", "3def", "4ghi", "5jkl", "6mno", "7pqrs", "8tuv", "9wxyz"];
     for (width, side) in [(360.0, Side::Right), (WIDE, Side::Left), (WIDE, Side::Right)] {

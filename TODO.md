@@ -63,6 +63,7 @@
 | 53 | 2026-12-11 | [社区 issue #17](https://github.com/yzfly/dianmo/issues/17) 悬浮键盘高度超过 100% 时要完整显示候选字 | 紧凑键盘调高时同步增高候选栏，容纳拼音和所选字号的候选字 |
 | 54 | 2026-12-11 | [社区 issue #18](https://github.com/yzfly/dianmo/issues/18) 希望在工具栏直接切换悬浮键盘 | 点「悬浮」或「停靠」即可切换，设置页同步记住选择 |
 | 55 | 2026-12-11 | [社区 issue #19](https://github.com/yzfly/dianmo/issues/19) 按住退格时应持续删除，直到松手 | 高频触点更新时保留原定的连删时间 |
+| 56 | 2026-12-11 | [社区 issue #20](https://github.com/yzfly/dianmo/issues/20) 希望在触屏上精确移动光标 | 九宫格空闲时用四向摇杆定位光标，组字时原位显示「重输」 |
 
 ## 待清理 / 收尾
 
