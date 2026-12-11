@@ -336,7 +336,17 @@ $form.Add_Shown({ $form.Activate(); [void]$edit.Focus() })
   Assert-EditorFocus
   function Tap-Placement($coords, $expectedSetting, $expectedWidth) {
     $point = [T9Window]::KeyPoint($keyboard, $coords[0], $coords[1])
-    if (-not [T]::Tap($point[0], $point[1])) { throw "Could not tap the toolbar at $point" }
+    Write-Host "Tap placement at client ($coords), screen ($point), window $(Format-Bounds (Keyboard-Rect))"
+    Send-TouchFrame $point 0x10006
+    try {
+      Start-Sleep -Milliseconds 30
+      Send-TouchFrame $point 0x20006
+      Start-Sleep -Milliseconds 20
+      Send-TouchFrame $point 0x40000
+    } catch {
+      try { Send-TouchFrame $point 0x48000 } catch {}
+      throw
+    }
     Wait-For {
       $rect = Keyboard-Rect
       ($rect.right - $rect.left) -eq $expectedWidth -and
@@ -345,6 +355,8 @@ $form.Add_Shown({ $form.Activate(); [void]$edit.Focus() })
     Assert-EditorFocus
   }
   Tap-Placement $dockedKey 'true' $width
+  Wait-For { ([T]::Work()).Equals($originalWork) } 'the AppBar to release the work area'
+  Wait-For { (Keyboard-Rect).Equals($moved) } "the floating toolbar at $(Format-Bounds $moved), current $(Format-Bounds (Keyboard-Rect))"
   Tap-Placement $floatingKey 'false' ($docked.right - $docked.left)
   Wait-For { ([T]::Work()).Equals($dockedWork) } 'toolbar to restore the docked work area'
   Write-Host 'Toolbar switched between floating and docked with editor focus preserved and settings saved'
