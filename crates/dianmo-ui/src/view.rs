@@ -70,7 +70,8 @@ pub enum UiAction {
     /// Comes first in the response, before the key's input.
     KeyClick(KeyClick),
     /// From [`crate::SettingsView`] / [`crate::OnboardingView`]: a setting changed (already
-    /// applied to the view's own model) or a command for the host.
+    /// applied to the view's own model) or a command for the host. The keyboard toolbar also
+    /// sends `SetFloatingKeyboard` to apply and save the same preference.
     Settings(crate::settings::SettingsAction),
 }
 

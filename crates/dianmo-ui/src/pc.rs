@@ -173,7 +173,7 @@ impl KeyboardView {
         r
     }
 
-    /// The thin top bar of the 电脑键盘: 返回 on the left; voice and hide on the right.
+    /// The thin top bar of the 电脑键盘: 返回 on the left; placement, voice and hide on the right.
     pub(crate) fn build_pc_bar(&self, right: Rect) -> Vec<Key> {
         let m = &self.m;
         let mut back = Key::icon(KeyAction::PcBack, layout::icon::BACK, Tone::Flat).with_sub("返回");
@@ -183,6 +183,8 @@ impl KeyboardView {
         hide.cell = Rect::new(right.x + right.w - w, 0.0, w, m.bar_h);
         let mut voice = Key::icon(KeyAction::Voice, layout::icon::MIC, Tone::Flat);
         voice.cell = Rect::new(hide.cell.x - w, 0.0, w, m.bar_h);
-        vec![back, voice, hide]
+        let mut floating = self.floating_key();
+        floating.cell = Rect::new(voice.cell.x - w, 0.0, w, m.bar_h);
+        vec![back, floating, voice, hide]
     }
 }

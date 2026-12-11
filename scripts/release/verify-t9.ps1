@@ -261,6 +261,13 @@ $form.Add_Shown({ $form.Activate(); [void]$edit.Focus() })
   Assert-Typed '你好2a'
   Write-Host 'Installed T9 keyboard typed [你好2a] in the test editor'
 
+  function Placement-Key {
+    $line = (Select-String -LiteralPath $keymap -Pattern '^floating ').Line
+    if (-not $line) { throw 'Placement button missing from the idle toolbar' }
+    $fields = $line -split ' '
+    @([double]$fields[1], [double]$fields[2])
+  }
+  $dockedKey = Placement-Key
   $docked = Keyboard-Rect
   $dockedWork = [T]::Work()
   Toggle-Floating $true
@@ -317,6 +324,7 @@ $form.Add_Shown({ $form.Activate(); [void]$edit.Focus() })
   Assert-Typed '你好2a你好'
   Send-KeyGesture 5 600
   Assert-Typed '你好2a你好5'
+  $floatingKey = Placement-Key
   $moved = Keyboard-Rect
   Toggle-Floating $false
   Wait-For { ([T]::Work()).Equals($dockedWork) } 'the original docked work area'
@@ -324,6 +332,34 @@ $form.Add_Shown({ $form.Activate(); [void]$edit.Focus() })
   if ($restored.left -ne $docked.left -or $restored.right -ne $docked.right -or $restored.bottom -ne $docked.bottom) {
     throw "Could not restore docking: $(Format-Bounds $restored), expected $(Format-Bounds $docked)"
   }
+  Focus-Editor
+  Assert-EditorFocus
+  function Tap-Placement($coords, $expectedSetting, $expectedWidth) {
+    $point = [T9Window]::KeyPoint($keyboard, $coords[0], $coords[1])
+    Write-Host "Tap placement at client ($coords), screen ($point), window $(Format-Bounds (Keyboard-Rect))"
+    Send-TouchFrame $point 0x10006
+    try {
+      Start-Sleep -Milliseconds 30
+      Send-TouchFrame $point 0x20006
+      Start-Sleep -Milliseconds 20
+      Send-TouchFrame $point 0x40000
+    } catch {
+      try { Send-TouchFrame $point 0x48000 } catch {}
+      throw
+    }
+    Wait-For {
+      $rect = Keyboard-Rect
+      ($rect.right - $rect.left) -eq $expectedWidth -and
+        (Select-String -LiteralPath $settings -Pattern "^floating_keyboard=$expectedSetting$" -Quiet)
+    } "toolbar to set floating_keyboard=$expectedSetting and width $expectedWidth"
+    Assert-EditorFocus
+  }
+  Tap-Placement $dockedKey 'true' $width
+  Wait-For { ([T]::Work()).Equals($originalWork) } 'the AppBar to release the work area'
+  Wait-For { (Keyboard-Rect).Equals($moved) } "the floating toolbar at $(Format-Bounds $moved), current $(Format-Bounds (Keyboard-Rect))"
+  Tap-Placement $floatingKey 'false' ($docked.right - $docked.left)
+  Wait-For { ([T]::Work()).Equals($dockedWork) } 'toolbar to restore the docked work area'
+  Write-Host 'Toolbar switched between floating and docked with editor focus preserved and settings saved'
   Write-Host "Floating T9 moved from $(Format-Bounds $floating) to $(Format-Bounds $moved); typed 你好5 into the original editor and restored docking"
 } catch {
   Get-Content -LiteralPath $settingsMap -TotalCount 8 -ErrorAction SilentlyContinue | Out-Host

@@ -77,7 +77,13 @@ impl KeyboardView {
             self.draw_clip_bar(c);
         } else if self.pc && !self.voice_mode {
             let st = self.style(13.0 * self.bar_s(), th.text_faint);
-            c.text("电脑键盘 · 按键直通，由当前应用的输入法处理", Rect::new(0.0, 0.0, m.w, m.bar_h), st);
+            let left = self.bar_keys[0].cell;
+            let right = self.bar_keys[1].cell;
+            let x = left.x + left.w;
+            let gap = Rect::new(x, 0.0, (right.x - x).max(0.0), m.bar_h);
+            let hint = "电脑键盘 · 按键直通，由当前应用的输入法处理";
+            let label = if c.measure_text(hint, st) <= gap.w { hint } else { "电脑键盘" };
+            c.text(label, gap, st);
         }
         let bs = self.bar_s();
         for k in &self.bar_keys {
@@ -131,7 +137,12 @@ impl KeyboardView {
                 // Text button (selection bar).
                 None => {
                     let accent = k.tone == Tone::Accent;
-                    let st = TextStyle { bold: accent, ..self.style(16.0 * bs, if accent { th.accent } else { th.text }) };
+                    let size = match k.action {
+                        KeyAction::PcKeys => (16.0 * bs).min(k.cell.w / 3.0),
+                        KeyAction::SetFloatingKeyboard(_) => (16.0 * bs).min(k.cell.w / 2.0),
+                        _ => 16.0 * bs,
+                    };
+                    let st = TextStyle { bold: accent, ..self.style(size, if accent { th.accent } else { th.text }) };
                     c.text(&k.label, k.cell, st);
                 }
             }

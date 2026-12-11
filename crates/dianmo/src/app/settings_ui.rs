@@ -254,7 +254,7 @@ impl DianmoApp {
         let event = match event.downcast::<SettingsCmd>() {
             Ok(c) => {
                 let SettingsCmd(id, a) = *c;
-                let r = self.settings_command(id, a, view, host);
+                let r = self.settings_command(Some(id), a, view, host);
                 // The view already changed its own copy; send ours even if it looks unchanged
                 // (e.g. a switch that could not be applied flips back).
                 self.shown_model = None;
@@ -320,7 +320,7 @@ impl DianmoApp {
     }
 
     /// Carries out one settings action. `view` is the keyboard's; the returned response is for it.
-    fn settings_command(&mut self, from: WindowId, a: SettingsAction, view: &mut dyn View, host: &mut HostControl) -> Response {
+    pub(super) fn settings_command(&mut self, from: Option<WindowId>, a: SettingsAction, view: &mut dyn View, host: &mut HostControl) -> Response {
         use SettingsAction as A;
         log!("settings: {a:?}");
         let stored = prefs::apply(&mut self.settings, &a);
@@ -365,7 +365,7 @@ impl DianmoApp {
             A::SetLayout(l) => self.set_layout(l, view, host),
             A::SetFloatingKeyboard(on) => {
                 host.set_floating_keyboard(on);
-                Response::none()
+                repaint_if(keyboard_view(view).is_some_and(|kv| kv.set_floating_keyboard(on)))
             }
             A::SetKeyboardHeight(h) => self.apply_height(h, view, host),
             A::SetEditArea(on) => repaint_if(keyboard_view(view).is_some_and(|kv| kv.set_edit_area(on))),
@@ -499,14 +499,16 @@ impl DianmoApp {
                     self.settings.onboarded = true;
                     self.save();
                 }
-                if let Some(id) = self.onboarding_win.filter(|&id| id == from || host.window_open(id)) {
+                if let Some(id) = self.onboarding_win.filter(|&id| Some(id) == from || host.window_open(id)) {
                     host.close_window(id);
                 }
                 log!("onboarding finished");
                 Response::none()
             }
             A::Close => {
-                host.close_window(from);
+                if let Some(id) = from {
+                    host.close_window(id);
+                }
                 Response::none()
             }
             A::PageShown(p) => {
@@ -609,6 +611,7 @@ impl DianmoApp {
         let mut r = self.apply_theme(view, host);
         if let Some(kv) = keyboard_view(view) {
             r.repaint |= kv.set_edit_area(self.settings.edit_area);
+            r.repaint |= kv.set_floating_keyboard(self.settings.floating_keyboard);
             r.repaint |= kv.set_t9_side(self.settings.t9_side);
             kv.set_key_popup(self.settings.key_popup);
             kv.set_long_press_ms(self.settings.long_press.millis());

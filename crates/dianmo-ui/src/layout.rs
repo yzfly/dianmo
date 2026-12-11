@@ -403,6 +403,7 @@ pub(crate) enum KeyAction {
     /// Layout menu: voice mode (shrink into the voice ball).
     VoiceBall,
     Hide,
+    SetFloatingKeyboard(bool),
     /// Toolbar ⚙: open the settings window.
     Settings,
     ExpandCandidates,
