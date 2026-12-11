@@ -1,6 +1,8 @@
 //! Painting of [`KeyboardView`]. Everything is drawn from scratch on each paint (cheap with
 //! Direct2D); overlays (bubbles, popups) go last so they may cover the candidate bar.
 
+use dianmo_core::{Action, EditKey};
+
 use crate::canvas::{Align, Canvas, Color, Font, Rect, TextStyle};
 use crate::clip::clip_preview;
 use crate::keyboard::{KeyboardView, Mode, PadMode, Panel, Target, Touch, estimate_width};
@@ -340,6 +342,7 @@ impl KeyboardView {
 
         match k.action {
             KeyAction::ToggleChinese => return self.draw_toggle(c, face),
+            KeyAction::CursorJoystick => return self.draw_joystick(c, face, touch),
             KeyAction::Space => return self.draw_space(c, k, face, touch),
             _ => {}
         }
@@ -392,6 +395,24 @@ impl KeyboardView {
             let cw = 24.0 * s;
             let r = Rect::new(face.x + face.w - cw - 5.0 * s, face.y + 3.0 * s, cw, 17.0 * s);
             c.text(corner, r, TextStyle { align: Align::End, ..self.style(12.5 * s, th.text_faint) });
+        }
+    }
+
+    fn draw_joystick(&self, c: &mut dyn Canvas, face: Rect, touch: Option<&Touch>) {
+        let d = face.h.min(face.w).min(52.0 * self.m.s);
+        let (cx, cy) = (face.x + face.w / 2.0, face.y + face.h / 2.0);
+        let radius = 0.085 * d;
+        c.fill_rect(Rect::new(cx - radius, cy - radius, 2.0 * radius, 2.0 * radius), radius, self.theme.text_secondary);
+        let active = touch.and_then(|t| t.repeat_action.as_ref());
+        for (key, icon, dx, dy) in [
+            (EditKey::Left, layout::icon::CHEVRON_LEFT, -1.0, 0.0),
+            (EditKey::Right, layout::icon::CHEVRON_RIGHT, 1.0, 0.0),
+            (EditKey::Up, layout::icon::CHEVRON_UP, 0.0, -1.0),
+            (EditKey::Down, layout::icon::CHEVRON_DOWN, 0.0, 1.0),
+        ] {
+            let rect = Rect::new(cx + dx * d * 0.28 - d * 0.16, cy + dy * d * 0.28 - d * 0.16, d * 0.32, d * 0.32);
+            let color = if active == Some(&Action::Edit(key)) { self.theme.accent } else { self.theme.text_secondary };
+            c.text(icon, rect, self.icon_style(d * 0.21, color));
         }
     }
 

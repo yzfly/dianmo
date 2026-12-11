@@ -1066,7 +1066,7 @@ fn dump_keymap(view: &mut dyn View) {
     let Some(kv) = view.as_any_mut().and_then(|a| a.downcast_mut::<KeyboardView>()) else { return };
     let mut out = String::new();
     let names = [
-        "shift", "backspace", "enter", "space", "layout", "toggle", "expand", "voice", "hide", "123", "符号", "，", ",", "。",
+        "shift", "backspace", "joystick", "retype", "enter", "space", "layout", "toggle", "expand", "voice", "hide", "123", "符号", "，", ",", "。",
         "ctrl", "alt", "win", "fn", "caps", "esc", "tab", "del", "left", "right", "up", "down", "home", "end", "undo",
         "redo", "selectall", "copy", "paste", "cut", "delword", "clear", "pc", "symbols", "numbers", "pcmode", "pcback",
         "prtsc", "select", "clipboard", "clipclose", "clearclips", "back", "sel_left", "sel_right", "sel_wordleft",

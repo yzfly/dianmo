@@ -398,6 +398,8 @@ pub(crate) enum KeyAction {
     /// Back to the letter keys.
     Back,
     ClearComposition,
+    /// Drag from rest to move the caret in one of four directions.
+    CursorJoystick,
     Tab(SymTab),
     Voice,
     /// Layout menu: voice mode (shrink into the voice ball).
@@ -1327,7 +1329,7 @@ pub(crate) fn build_t9(m: &Metrics, ctx: &BuildCtx, t9_side: Side) -> Built {
     let h = m.row_h;
     let x_main = area.x + side;
     let mut keys = t9_main_keys(x_main, main, m.row_y(0), h);
-    t9_right_column(&mut keys, x_main + 3.0 * main, side, m.row_y(0), h);
+    t9_right_column(&mut keys, x_main + 3.0 * main, side, m.row_y(0), h, ctx.composing);
     // Bottom row under the column and the main keys.
     let mut sym = Key::func(KeyAction::Symbols, "符号");
     sym.cell = Rect::new(area.x, m.row_y(3), side, h);
@@ -1363,14 +1365,18 @@ fn t9_main_keys(x_main: f32, main: f32, y0: f32, h: f32) -> Vec<Key> {
     keys
 }
 
-/// ⌫ / 重输 / ⏎ (two rows).
-fn t9_right_column(keys: &mut Vec<Key>, x: f32, w: f32, y0: f32, h: f32) {
+/// ⌫ / cursor joystick (重输 during composition) / ⏎ (two rows).
+fn t9_right_column(keys: &mut Vec<Key>, x: f32, w: f32, y0: f32, h: f32, composing: bool) {
     let mut bs = backspace_key();
     bs.cell = Rect::new(x, y0, w, h);
     keys.push(bs);
-    let mut clear = Key::func(KeyAction::ClearComposition, "重输");
-    clear.cell = Rect::new(x, y0 + h, w, h);
-    keys.push(clear);
+    let mut cursor_or_clear = if composing {
+        Key::func(KeyAction::ClearComposition, "重输")
+    } else {
+        Key::func(KeyAction::CursorJoystick, "光标")
+    };
+    cursor_or_clear.cell = Rect::new(x, y0 + h, w, h);
+    keys.push(cursor_or_clear);
     let mut enter = enter_key();
     enter.cell = Rect::new(x, y0 + 2.0 * h, w, 2.0 * h);
     keys.push(enter);
@@ -1418,7 +1424,7 @@ fn build_t9_wide(m: &Metrics, ctx: &BuildCtx, t9_side: Side) -> Built {
     };
     let x_main = x_col + side;
     let mut keys = t9_main_keys(x_main, main, y0, h);
-    t9_right_column(&mut keys, x_main + 3.0 * main, side, y0, h);
+    t9_right_column(&mut keys, x_main + 3.0 * main, side, y0, h, ctx.composing);
     let mut sym = Key::func(KeyAction::Symbols, "符号");
     sym.cell = Rect::new(x_col, y0 + 3.0 * h, side, h);
     keys.push(sym);

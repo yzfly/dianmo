@@ -2,6 +2,10 @@
 
 点墨 Dianmo 的版本变化都记在这里。版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.2.15] - 2026-12-11
+
+- 九宫格空闲时，按住退格下方的光标摇杆向上下左右推即可移动光标，按住可连续移动。组字时同一位置仍显示「重输」。[#20](https://github.com/yzfly/dianmo/issues/20)
+
 ## [0.2.14] - 2026-12-11
 
 - 修复按住退格时连续删除中途停止的问题。[#19](https://github.com/yzfly/dianmo/issues/19)
