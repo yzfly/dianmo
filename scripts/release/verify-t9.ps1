@@ -96,7 +96,7 @@ function Toggle-Floating([bool]$enable) {
     [T9Window]::Topmost($panel, $true)
     [void][T9Window]::SetForegroundWindow($panel)
     $point = [T9Window]::KeyPoint($panel, [double]$row[1], [double]$row[2])
-    if (-not [T]::Tap($point[0], $point[1])) { throw "Touch failed on $control" }
+    [T]::Click($point[0], $point[1])
   }
   $value = $enable.ToString().ToLowerInvariant()
   Wait-For { Select-String $settings -Pattern "^floating_keyboard=$value$" -Quiet } "floating_keyboard=$value"
@@ -282,6 +282,7 @@ $form.Add_Shown({ $form.Activate(); [void]$edit.Focus() })
   }
   Write-Host "Floating T9 moved from $(Format-Bounds $floating) to $(Format-Bounds $moved); typed 你好5 into the original editor and restored docking"
 } catch {
+  Get-Content -LiteralPath $settingsMap -TotalCount 8 -ErrorAction SilentlyContinue | Out-Host
   Get-Content -LiteralPath $log -Tail 24 -ErrorAction SilentlyContinue | Out-Host
   throw
 } finally {
