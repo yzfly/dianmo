@@ -20,6 +20,7 @@ public static class T9Window {
     [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr hwnd, uint cmd);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hwnd, int how);
+    [DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr hwnd, uint msg, IntPtr wp, IntPtr lp);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);
     public static void Topmost(IntPtr hwnd, bool on) {
         if (!SetWindowPos(hwnd, new IntPtr(on ? -1 : -2), 0, 0, 0, 0, 0x13))
@@ -248,6 +249,9 @@ $form.Add_Shown({ $form.Activate(); [void]$edit.Focus() })
   if ($width -ge ($docked.right - $docked.left)) { throw "Floating keyboard is not compact: $(Format-Bounds $floating)" }
   Focus-Editor
   Assert-EditorFocus
+  # Clicking the restored editor can place its caret in the middle of the previous test text.
+  $endOfText = [IntPtr]([T]::Text($edit).Length)
+  [void][T9Window]::SendMessageW($edit, 0xB1, $endOfText, $endOfText) # EM_SETSEL
   $scale = [T]::GetDpiForWindow($keyboard) / 96.0
   $grip = [T9Window]::KeyPoint($keyboard, $width / (2 * $scale), $height / $scale - 16)
   # Move toward the opposite side and keep every injected touch inside the work area.
