@@ -1861,9 +1861,7 @@ impl KeyboardView {
         }
     }
 
-    /// Sets `timer_ms` to the earliest pending deadline.
-    pub(crate) fn finish(&mut self, mut r: Response) -> Response {
-        self.hold_locked_mods(&mut r);
+    fn next_deadline(&self) -> Option<u64> {
         let mut next: Option<u64> = None;
         let mut consider = |d: u64| next = Some(next.map_or(d, |n: u64| n.min(d)));
         for t in &self.touches {
@@ -1875,7 +1873,19 @@ impl KeyboardView {
         if let Some((_, until)) = &self.toast {
             consider(*until);
         }
-        r.timer_ms = next.map(|d| d.saturating_sub(self.now).max(1));
+        next
+    }
+
+    pub(crate) fn finish(&mut self, r: Response) -> Response {
+        self.finish_with_pending(r, None)
+    }
+
+    fn finish_with_pending(&mut self, mut r: Response, pending: Option<u64>) -> Response {
+        self.hold_locked_mods(&mut r);
+        let next = self.next_deadline();
+        if next != pending {
+            r.timer_ms = next.map(|d| d.saturating_sub(self.now).max(1));
+        }
         r
     }
 }
@@ -1960,13 +1970,19 @@ impl View for KeyboardView {
     fn pointer(&mut self, e: PointerEvent) -> Response {
         self.now = self.now.max(e.time_ms);
         let mut r = Response::none();
+        let mut pending = None;
         match e.phase {
             PointerPhase::Down => self.on_down(e, &mut r),
-            PointerPhase::Move => self.on_move(e, &mut r),
+            PointerPhase::Move => {
+                // SetTimer restarts its minimum delay on every request. Keep the armed
+                // wakeup when a contact update leaves the next deadline unchanged.
+                pending = self.next_deadline();
+                self.on_move(e, &mut r);
+            }
             PointerPhase::Up => self.on_up(e, &mut r),
             PointerPhase::Cancel => self.cancel_touch(e.id, &mut r),
         }
-        self.finish(r)
+        self.finish_with_pending(r, pending)
     }
 
     fn timer(&mut self, now_ms: u64) -> Response {
