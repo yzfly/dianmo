@@ -19,7 +19,12 @@ public static class T9Window {
     [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr hwnd, uint cmd);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
-    [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr hwnd, int how);
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hwnd, int how);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);
+    public static void Topmost(IntPtr hwnd, bool on) {
+        if (!SetWindowPos(hwnd, new IntPtr(on ? -1 : -2), 0, 0, 0, 0, 0x13))
+            throw new Exception("Could not change z-order of test window " + hwnd);
+    }
     [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref GuiInfo gui);
     [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr hwnd, ref Point p);
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
@@ -76,7 +81,7 @@ function Wait-For($Check, $Description) {
 }
 function Toggle-Floating([bool]$enable) {
   # The test editor can cover the settings sidebar when this background process opens Settings.
-  [void][T9Window]::ShowWindowAsync($form, 6) # SW_MINIMIZE
+  [void][T9Window]::ShowWindow($form, 0) # SW_HIDE
   [void][T]::PostMessage($keyboard, 0x8001, 2, 0)
   Wait-For { -not [T]::IsWindowVisible($keyboard) } 'keyboard to hide'
   Remove-Item $settingsMap -ErrorAction SilentlyContinue
@@ -88,6 +93,7 @@ function Toggle-Floating([bool]$enable) {
     } "settings control $control"
     $row = (Select-String $settingsMap -Pattern $pattern).Line -split "`t"
     $panel = [T]::FindOf('DianmoAppWindow', $app.Id)
+    [T9Window]::Topmost($panel, $true)
     [void][T9Window]::SetForegroundWindow($panel)
     $point = [T9Window]::KeyPoint($panel, [double]$row[1], [double]$row[2])
     if (-not [T]::Tap($point[0], $point[1])) { throw "Touch failed on $control" }
@@ -155,7 +161,8 @@ $form.Add_Shown({ $form.Activate(); [void]$edit.Focus() })
   } while ([DateTime]::UtcNow -lt $deadline)
   if (-not $edit -or -not [T]::IsWindowVisible($edit)) { throw 'Editor did not create its textbox' }
   function Focus-Editor {
-    [void][T9Window]::ShowWindowAsync($form, 9) # SW_RESTORE
+    [void][T9Window]::ShowWindow($form, 5) # SW_SHOW
+    [T9Window]::Topmost($form, $true)
     [void][T9Window]::SetForegroundWindow($form)
     if (-not [T9Window]::Focused($edit)) {
       $click = [T9Window]::EditorClickPoint($edit)
@@ -163,6 +170,7 @@ $form.Add_Shown({ $form.Activate(); [void]$edit.Focus() })
     }
     $deadline = [DateTime]::UtcNow.AddSeconds(3)
     while (-not [T9Window]::Focused($edit) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 30 }
+    [T9Window]::Topmost($form, $false)
   }
   Focus-Editor
   function Assert-EditorFocus {
