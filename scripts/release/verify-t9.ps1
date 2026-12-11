@@ -72,6 +72,29 @@ function Keyboard-Rect {
   if (-not [T]::GetWindowRect($keyboard, [ref]$bounds)) { throw 'Test keyboard window unavailable' }
   $bounds
 }
+function Candidate-InkHeight([double]$top, [double]$bottom) {
+  # Only the first candidate is blue. Measure its ink on the left half of the real window.
+  $origin = [T9Window]::KeyPoint($keyboard, 10, $top)
+  $image = [Drawing.Bitmap]::new([int]($width / 2), [int](($bottom - $top) * $scale))
+  try {
+    $graphics = [Drawing.Graphics]::FromImage($image)
+    try { $graphics.CopyFromScreen($origin[0], $origin[1], 0, 0, $image.Size) }
+    finally { $graphics.Dispose() }
+    $first = $image.Height
+    $last = -1
+    for ($y = 0; $y -lt $image.Height; $y++) {
+      for ($x = 0; $x -lt $image.Width; $x++) {
+        $pixel = $image.GetPixel($x, $y)
+        if ($pixel.B -gt $pixel.R + 100 -and $pixel.B -gt $pixel.G + 65) {
+          $first = [Math]::Min($first, $y)
+          $last = $y
+          break
+        }
+      }
+    }
+    [Math]::Max(0, $last - $first + 1)
+  } finally { $image.Dispose() }
+}
 function Wait-For($Check, $Description) {
   $until = [DateTime]::UtcNow.AddSeconds(5)
   do {
@@ -110,7 +133,7 @@ try {
   $originalWork = [T]::Work()
   # Exercise the AppBar on disposable runners. Keep personal machines' work areas untouched.
   $reserveSpace = ($env:RUNNER_ENVIRONMENT -eq 'github-hosted').ToString().ToLowerInvariant()
-  Set-Content $settings -Encoding ascii -Value @('schema=t9', 'onboarded=true', 'auto_show=false', "appbar=$reserveSpace", 'auto_update=false')
+  Set-Content $settings -Encoding ascii -Value @('schema=t9', 'height=1.5', 'candidate_size=xlarge', 'onboarded=true', 'auto_show=false', "appbar=$reserveSpace", 'auto_update=false')
   $start = [Diagnostics.ProcessStartInfo]::new($Exe, "--no-elevate --instance $Instance")
   $start.UseShellExecute = $false
   $start.Environment['DIANMO_KEYMAP'] = $keymap
@@ -275,6 +298,23 @@ $form.Add_Shown({ $form.Activate(); [void]$edit.Focus() })
   Assert-EditorFocus
   $keys = Read-Keys
   foreach ($digit in 6, 4, 4, 2, 6) { Send-KeyGesture $digit }
+  Wait-For { Select-String $keymap -Pattern '^expand ' -Quiet } 'candidate bar after typing 64426'
+  $chevron = (Select-String $keymap -Pattern '^expand ').Line -split ' '
+  $barHeight = 2 * [double]$chevron[2]
+  $rowHeight = $keys['t9_5'][1] - $keys['t9_2'][1]
+  Add-Type -AssemblyName System.Drawing
+  $stripInk = Candidate-InkHeight 1 $barHeight
+  $point = [T9Window]::KeyPoint($keyboard, [double]$chevron[1], [double]$chevron[2])
+  [T]::Click($point[0], $point[1])
+  Wait-For { (Candidate-InkHeight 1 $barHeight) -eq 0 } 'the candidate strip to give way to the grid'
+  $gridInk = Candidate-InkHeight $barHeight ($barHeight + $rowHeight)
+  if ($gridInk -lt 8 -or [Math]::Abs($stripInk - $gridInk) -gt 2) {
+    throw "First candidate ink height is ${stripInk}px in the strip and ${gridInk}px in the expanded grid"
+  }
+  Write-Host "Tall floating keyboard drew the first candidate at ${stripInk}px in the strip and ${gridInk}px in the grid"
+  $point = [T9Window]::KeyPoint($keyboard, 35, $barHeight + $rowHeight / 2)
+  [T]::Click($point[0], $point[1])
+  Assert-Typed '你好2a你好'
   Send-KeyGesture 5 600
   Assert-Typed '你好2a你好5'
   $moved = Keyboard-Rect
