@@ -384,6 +384,25 @@ fn candidate_tap_selects_absolute_index() {
 }
 
 #[test]
+fn compact_candidates_fit_and_select_with_a_taller_keyboard() {
+    let width = 420.0;
+    for height in [1.0, 1.1, 1.3, 1.5] {
+        for size in [CandidateSize::Standard, CandidateSize::ExtraLarge] {
+            let mut h = H::sized(width, st(true, Schema::Pinyin, "ni hao", NIHAO));
+            h.v.set_height_scale(height);
+            h.v.resize(width, h.v.preferred_height(width));
+            h.v.set_candidate_size(size);
+
+            let canvas = h.paint();
+            let (_, rect) = canvas.texts.iter().find(|(text, _)| text == "你好").expect("first candidate");
+            let font = h.v.cand_style().size;
+            assert!(rect.h >= font, "{height}× keyboard, {size:?}: {font:.2} DIP text in {:.2} DIP", rect.h);
+            assert_eq!(h.tap_at((rect.x + rect.w / 2.0, rect.y + rect.h / 2.0)), vec![input(Action::Select(0))]);
+        }
+    }
+}
+
+#[test]
 fn candidate_strip_scrolls_with_fling() {
     let many: Vec<&str> = NIHAO.iter().chain(NIHAO).chain(NIHAO).copied().collect();
     let mut h = H::with(st(true, Schema::Pinyin, "ni hao", &many));
