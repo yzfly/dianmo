@@ -559,6 +559,7 @@ impl App for DianmoApp {
         platform::set_proxy(host.proxy());
         if let Some(kv) = view.as_any_mut().and_then(|a| a.downcast_mut::<KeyboardView>()) {
             kv.set_edit_area(self.settings.edit_area);
+            kv.set_floating_keyboard(self.settings.floating_keyboard);
             kv.set_t9_side(self.settings.t9_side);
             kv.set_pc_keyboard(self.settings.input_mode == InputMode::PcKeyboard);
             kv.set_voice_mode(self.voice_mode());
@@ -1006,7 +1007,8 @@ impl DianmoApp {
                 self.open_settings(None, host);
                 Response::none()
             }
-            // Only app windows send these (`on_window_action`).
+            UiAction::Settings(a @ dianmo_ui::SettingsAction::SetFloatingKeyboard(_)) => self.settings_command(None, a, view, host),
+            // Other settings commands come from app windows (`on_window_action`).
             UiAction::Settings(_) => Response::none(),
             // Handled in `on_action`.
             UiAction::KeyClick(_) => Response::none(),
@@ -1069,7 +1071,7 @@ fn dump_keymap(view: &mut dyn View) {
         "redo", "selectall", "copy", "paste", "cut", "delword", "clear", "pc", "symbols", "numbers", "pcmode", "pcback",
         "prtsc", "select", "clipboard", "clipclose", "clearclips", "back", "sel_left", "sel_right", "sel_wordleft",
         "sel_wordright", "sel_up", "sel_down", "sel_home", "sel_end", "sel_copy", "sel_cut", "sel_paste", "sel_delete",
-        "sel_done", "voiceball", "exitvoice", "settings", "t9_1", "t9_2", "t9_3", "t9_4", "t9_5", "t9_6", "t9_7", "t9_8", "t9_9", "clip0", "clip1", "clip2", "clip3", "F1", "F4", "F5", "`", "-", "=", "[", "]", "\\", ";", "'", "/",
+        "sel_done", "voiceball", "exitvoice", "floating", "settings", "t9_1", "t9_2", "t9_3", "t9_4", "t9_5", "t9_6", "t9_7", "t9_8", "t9_9", "clip0", "clip1", "clip2", "clip3", "F1", "F4", "F5", "`", "-", "=", "[", "]", "\\", ";", "'", "/",
         ".", ".com", "@", "www.", "@qq.com",
     ];
     let letters: Vec<String> = ('a'..='z').chain('0'..='9').map(String::from).collect();

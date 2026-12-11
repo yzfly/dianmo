@@ -186,6 +186,7 @@ pub struct KeyboardView {
     /// Wide 26-key layout shows the edit area (user setting).
     pub(crate) edit_area: bool,
     t9_side: Side,
+    floating_keyboard: bool,
     pub(crate) keys: Vec<Key>,
     pub(crate) bar_keys: Vec<Key>,
     pub(crate) column: Option<(Rect, ColumnKind)>,
@@ -295,6 +296,7 @@ impl KeyboardView {
             last_mod_tap: [None; 5],
             edit_area: true,
             t9_side: Side::Right,
+            floating_keyboard: false,
             keys: Vec::new(),
             bar_keys: Vec::new(),
             column: None,
@@ -529,6 +531,20 @@ impl KeyboardView {
         true
     }
 
+    pub fn set_floating_keyboard(&mut self, on: bool) -> bool {
+        if self.floating_keyboard == on {
+            return false;
+        }
+        self.floating_keyboard = on;
+        self.bar_keys = self.build_bar();
+        true
+    }
+
+    pub(crate) fn floating_key(&self) -> Key {
+        let label = if self.floating_keyboard { "停靠" } else { "悬浮" };
+        Key::new(KeyAction::SetFloatingKeyboard(!self.floating_keyboard), label, Tone::Flat)
+    }
+
     pub fn voice_mode(&self) -> bool {
         self.voice_mode
     }
@@ -604,6 +620,7 @@ impl KeyboardView {
             "voiceball" => k.action == KeyAction::VoiceBall && k.tone == Tone::Tile,
             "exitvoice" => k.action == KeyAction::VoiceBall && k.label == EXIT_VOICE_LABEL,
             "hide" => k.action == KeyAction::Hide,
+            "floating" => matches!(k.action, KeyAction::SetFloatingKeyboard(_)),
             "settings" => k.action == KeyAction::Settings,
             "symbols" => k.action == KeyAction::Symbols,
             "numbers" => k.action == KeyAction::Numbers,
@@ -859,7 +876,7 @@ impl KeyboardView {
     fn build_toolbar(&self, right: Rect) -> Vec<Key> {
         let m = &self.m;
         let wide26 = m.wide && self.layout() != Layout::T9;
-        let icon_w = m.bar_h * 1.2;
+        let icon_w = if m.wide { m.bar_h * 1.2 } else { m.bar_h };
         let tool_w = m.bar_h * 1.6;
         let arrow_w = m.bar_h * 1.1;
         let flat = |action: KeyAction, glyph: &str| Key::icon(action, glyph, Tone::Flat);
@@ -869,9 +886,13 @@ impl KeyboardView {
         }
         apps.push(flat(KeyAction::ClipPanel, layout::icon::CLIPBOARD));
         apps.push(flat(KeyAction::Tab(SymTab::Emoji), layout::icon::EMOJI));
+        apps.push(self.floating_key());
         apps.push(flat(KeyAction::Settings, layout::icon::SETTINGS));
         let app_w = |k: &Key| if k.sub.is_some() { tool_w * 1.15 } else { icon_w };
-        let apps_w: f32 = apps.iter().map(app_w).sum();
+        let natural_w: f32 = apps.iter().map(app_w).sum();
+        let room = right.x - m.pad_x - 16.0 * m.s;
+        let exit_w = if self.voice_mode { self.exit_voice_w() } else { 0.0 };
+        let apps_w = natural_w.min((room - exit_w).max(0.0));
         let mut tools = Vec::new();
         if !(wide26 && self.edit_area) {
             let t = |c: KeyChord, glyph: &str, cap: &str| flat(KeyAction::Chord(c), glyph).with_sub(cap);
@@ -943,7 +964,10 @@ impl KeyboardView {
         // Apps go right-aligned before the hide chevron when there are tools, else left.
         let mut ax = if tools.is_empty() && quick.is_empty() && !self.voice_mode { m.pad_x + 6.0 * m.s } else { right.x - apps_w };
         for mut k in apps {
-            let w = app_w(&k);
+            let w = app_w(&k) * (apps_w / natural_w);
+            if k.action == KeyAction::PcKeys && w < 74.0 * self.bar_s() {
+                k = Key::new(KeyAction::PcKeys, "电脑键", Tone::Flat);
+            }
             k.cell = Rect::new(ax, 0.0, w, m.bar_h);
             ax += w;
             keys.push(k);
@@ -960,7 +984,7 @@ impl KeyboardView {
     }
 
     fn exit_voice_w(&self) -> f32 {
-        self.m.bar_h * 3.6
+        (self.m.bar_h * 3.6).min(self.m.w * 0.30)
     }
 
     pub(crate) fn chevron_w(&self) -> f32 {
@@ -1712,6 +1736,9 @@ impl KeyboardView {
                 r.actions.push(UiAction::VoiceBall);
             }
             KeyAction::Hide => r.actions.push(UiAction::Hide),
+            KeyAction::SetFloatingKeyboard(on) => {
+                r.actions.push(UiAction::Settings(crate::SettingsAction::SetFloatingKeyboard(*on)));
+            }
             KeyAction::Settings => {
                 self.release_modifiers(r);
                 r.actions.push(UiAction::OpenSettings);

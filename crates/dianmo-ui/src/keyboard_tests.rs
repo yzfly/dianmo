@@ -1335,9 +1335,9 @@ fn pc_keyboard_layout_and_bar() {
     for name in ["esc", "F1", "F12", "prtsc", "del", "`", "1", "=", "backspace", "tab", "q", "\\", "caps", "a", "'", "enter", "shift", "z", "/", "ctrl", "win", "alt", "fn", "space", "left", "up", "down", "right"] {
         assert!(h.v.key_center(name).is_some(), "{name}");
     }
-    // The bar: back, voice, hide; no candidates, no edit area.
+    // The bar: back, float, voice, hide; no candidates, no edit area.
     let bar: Vec<_> = h.v.bar_keys.iter().map(|k| k.action.clone()).collect();
-    assert_eq!(bar, vec![KeyAction::PcBack, KeyAction::Voice, KeyAction::Hide]);
+    assert_eq!(bar, vec![KeyAction::PcBack, KeyAction::SetFloatingKeyboard(true), KeyAction::Voice, KeyAction::Hide]);
     assert!(h.v.key_center("copy").is_none());
     // Shifted characters in the corner; Shift shows them on the face.
     let one = h.v.keys.iter().find(|k| k.action == KeyAction::Raw(KeyCode::Char('1'))).unwrap();
@@ -1928,6 +1928,36 @@ fn long_press_delay_is_a_setting() {
     assert!(!matches!(h.v.touches[0].mode, Mode::Long { .. }), "not yet at 350 ms");
     h.wait(500 - LONG_PRESS_MS);
     assert!(matches!(h.v.touches[0].mode, Mode::Long { .. }));
+}
+
+#[test]
+fn toolbar_switches_placement_in_both_directions() {
+    use crate::SettingsAction::SetFloatingKeyboard;
+
+    for mut h in [H::wide(idle()), H::wide(st(true, Schema::T9, "", &[])), pc_harness()] {
+        for voice in [false, true] {
+            h.v.set_voice_mode(voice);
+            h.v.set_height_scale(1.5);
+            for (width, on, label) in [(WIDE, true, "悬浮"), (420.0, false, "停靠")] {
+                h.v.resize(width, h.v.preferred_height(width));
+                let layout = h.v.layout();
+                assert_eq!(h.at(label), h.at("floating"));
+                assert_eq!(h.tap("floating"), vec![UiAction::Settings(SetFloatingKeyboard(on))]);
+                assert!(h.v.set_floating_keyboard(on));
+                assert_eq!(h.v.layout(), layout);
+                for (i, key) in h.v.bar_keys.iter().enumerate() {
+                    let a = key.cell;
+                    assert!(a.x >= 0.0 && a.x + a.w <= width + 0.5, "{a:?}");
+                    for other in &h.v.bar_keys[i + 1..] {
+                        let b = other.cell;
+                        assert!(a.x + a.w <= b.x + 0.5 || b.x + b.w <= a.x + 0.5, "{a:?} {b:?}");
+                    }
+                }
+            }
+        }
+    }
+    let h = H::with(st(true, Schema::Pinyin, "ni", NIHAO));
+    assert!(h.v.key_center("floating").is_none());
 }
 
 #[test]

@@ -2,6 +2,10 @@
 
 点墨 Dianmo 的版本变化都记在这里。版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.2.13] - 2026-12-11
+
+- 在键盘工具栏点「悬浮」即可缩小键盘，点「停靠」可恢复全宽，输入焦点留在原来的应用。[#18](https://github.com/yzfly/dianmo/issues/18)
+
 ## [0.2.12] - 2026-12-11
 
 - 修复悬浮键盘调高后候选字上下被裁切的问题，特大字号也能完整显示。[#17](https://github.com/yzfly/dianmo/issues/17)
