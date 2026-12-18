@@ -81,6 +81,7 @@ impl DianmoApp {
             doubao_ime: status(VoiceEngineChoice::DoubaoIme),
             doubao: status(VoiceEngineChoice::Doubao),
             system: status(VoiceEngineChoice::System),
+            qwen: status(VoiceEngineChoice::Qwen),
         }
     }
 

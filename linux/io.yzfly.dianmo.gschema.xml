@@ -1,0 +1,6 @@
+<schemalist>
+  <schema id="io.yzfly.dianmo" path="/io/yzfly/dianmo/">
+    <key name="touch" type="b"><default>true</default></key>
+    <key name="dictation" type="b"><default>false</default></key>
+  </schema>
+</schemalist>

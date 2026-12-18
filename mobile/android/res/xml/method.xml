@@ -1,0 +1,4 @@
+<input-method xmlns:android="http://schemas.android.com/apk/res/android"
+    android:settingsActivity="io.yzfly.dianmo.Main" android:supportsSwitchingToNextInputMethod="true">
+    <subtype android:label="点墨" android:imeSubtypeLocale="zh_CN" android:imeSubtypeMode="keyboard"/>
+</input-method>

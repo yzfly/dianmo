@@ -1,0 +1,17 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.yzfly.dianmo"
+    android:versionCode="1" android:versionName="0.3-dev">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
+    <!-- VOICE_PERMISSION -->
+    <application android:label="点墨" android:allowBackup="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name=".Main" android:exported="true" android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <service android:name=".Ime" android:permission="android.permission.BIND_INPUT_METHOD" android:exported="true" android:label="点墨">
+            <intent-filter><action android:name="android.view.InputMethod" /></intent-filter>
+            <meta-data android:name="android.view.im" android:resource="@xml/method" />
+        </service>
+    </application>
+</manifest>

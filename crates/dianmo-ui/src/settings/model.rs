@@ -329,11 +329,12 @@ pub enum VoiceEngineChoice {
     Doubao,
     /// Windows voice typing (Win+H).
     System,
+    Qwen,
 }
 
 impl VoiceEngineChoice {
-    pub const ALL: [VoiceEngineChoice; 4] =
-        [VoiceEngineChoice::WeType, VoiceEngineChoice::DoubaoIme, VoiceEngineChoice::Doubao, VoiceEngineChoice::System];
+    pub const ALL: [VoiceEngineChoice; 5] =
+        [VoiceEngineChoice::WeType, VoiceEngineChoice::DoubaoIme, VoiceEngineChoice::Doubao, VoiceEngineChoice::System, VoiceEngineChoice::Qwen];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -341,6 +342,7 @@ impl VoiceEngineChoice {
             VoiceEngineChoice::DoubaoIme => "豆包输入法",
             VoiceEngineChoice::Doubao => "豆包语音",
             VoiceEngineChoice::System => "系统语音",
+            VoiceEngineChoice::Qwen => "Qwen3-ASR-0.6B",
         }
     }
 
@@ -351,6 +353,7 @@ impl VoiceEngineChoice {
             VoiceEngineChoice::DoubaoIme => "doubao_ime",
             VoiceEngineChoice::Doubao => "doubao",
             VoiceEngineChoice::System => "system",
+            VoiceEngineChoice::Qwen => "qwen3_asr",
         }
     }
 
@@ -359,6 +362,7 @@ impl VoiceEngineChoice {
             VoiceEngineChoice::WeType => "识别准、带标点，需要先安装微信输入法",
             VoiceEngineChoice::DoubaoIme => "字节跳动的豆包输入法；它目前不响应模拟按键，点墨还调不起它的语音",
             VoiceEngineChoice::Doubao => "第三方的豆包语音小工具，需要先配置好它",
+            VoiceEngineChoice::Qwen => "本地离线听写，需另装语音包。点麦克风开始，再点结束，最长 30 秒",
             VoiceEngineChoice::System => "Windows 自带的语音输入（Win+H），无需安装",
         }
     }
@@ -385,6 +389,7 @@ pub struct VoiceEngines {
     pub doubao_ime: EngineStatus,
     pub doubao: EngineStatus,
     pub system: EngineStatus,
+    pub qwen: EngineStatus,
 }
 
 impl VoiceEngines {
@@ -394,12 +399,13 @@ impl VoiceEngines {
             VoiceEngineChoice::DoubaoIme => &self.doubao_ime,
             VoiceEngineChoice::Doubao => &self.doubao,
             VoiceEngineChoice::System => &self.system,
+            VoiceEngineChoice::Qwen => &self.qwen,
         }
     }
 
     /// The engine to suggest: the first available one in preference order.
     pub fn recommended(&self) -> VoiceEngineChoice {
-        VoiceEngineChoice::ALL.into_iter().find(|&e| self.get(e).available).unwrap_or(VoiceEngineChoice::System)
+        VoiceEngineChoice::ALL.into_iter().find(|&e| e != VoiceEngineChoice::Qwen && self.get(e).available).unwrap_or(VoiceEngineChoice::System)
     }
 }
 

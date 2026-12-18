@@ -104,6 +104,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{BOOL, PCWSTR, PWSTR, w};
 
+#[path = "qwen.rs"]
+mod qwen;
+
 /// Which product does the speech recognition.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum VoiceEngine {
@@ -115,11 +118,12 @@ pub enum VoiceEngine {
     DoubaoVoice,
     /// Windows voice typing (Win+H).
     System,
+    Qwen,
 }
 
 impl VoiceEngine {
-    pub const ALL: [VoiceEngine; 4] =
-        [VoiceEngine::WeType, VoiceEngine::DoubaoIme, VoiceEngine::DoubaoVoice, VoiceEngine::System];
+    pub const ALL: [VoiceEngine; 5] =
+        [VoiceEngine::WeType, VoiceEngine::DoubaoIme, VoiceEngine::DoubaoVoice, VoiceEngine::System, VoiceEngine::Qwen];
 
     /// Value in `settings.ini` (`voice_engine=wetype|doubao|system`).
     pub fn as_setting(self) -> &'static str {
@@ -128,6 +132,7 @@ impl VoiceEngine {
             VoiceEngine::DoubaoIme => "doubao_ime",
             VoiceEngine::DoubaoVoice => "doubao",
             VoiceEngine::System => "system",
+            VoiceEngine::Qwen => "qwen3_asr",
         }
     }
 
@@ -136,6 +141,7 @@ impl VoiceEngine {
             "wetype" | "weixin" | "wechat" => Some(VoiceEngine::WeType),
             "doubao_ime" | "doubaoime" => Some(VoiceEngine::DoubaoIme),
             "doubao" | "doubao_voice" | "doubaovoice" => Some(VoiceEngine::DoubaoVoice),
+            "qwen3_asr" => Some(VoiceEngine::Qwen),
             "system" | "win+h" | "windows" => Some(VoiceEngine::System),
             _ => None,
         }
@@ -148,6 +154,7 @@ impl VoiceEngine {
             VoiceEngine::DoubaoIme => "豆包输入法",
             VoiceEngine::DoubaoVoice => "豆包语音（第三方）",
             VoiceEngine::System => "系统语音（Win+H）",
+            VoiceEngine::Qwen => "Qwen3-ASR-0.6B（离线）",
         }
     }
 
@@ -265,7 +272,9 @@ pub struct Voice {
     phase: Phase,
     /// Consecutive start failures per engine; with `fallback`, at 2 the engine is skipped until
     /// `set_engine`.
-    failures: [u8; 4],
+    failures: [u8; VoiceEngine::ALL.len()],
+    local: Option<qwen::Session>,
+    transcript: Option<String>,
     /// The foreground process's exe (lower case) when the session started: 豆包输入法 may capture
     /// the microphone inside the target app.
     target_exe: Option<String>,
@@ -289,7 +298,9 @@ impl Voice {
         Voice {
             engine,
             phase: Phase::Idle,
-            failures: [0; 4],
+            failures: [0; VoiceEngine::ALL.len()],
+            local: None,
+            transcript: None,
             target_exe: None,
             session_filetime: 0,
             doubao_exe: None,
@@ -314,7 +325,8 @@ impl Voice {
             self.cancel();
         }
         self.engine = e;
-        self.failures = [0; 4];
+        self.failures = [0; VoiceEngine::ALL.len()];
+        self.transcript = None;
         if matches!(self.phase, Phase::Failed(_)) {
             self.phase = Phase::Idle;
         }
@@ -407,7 +419,7 @@ impl Voice {
         if matches!(self.phase, Phase::Launching { .. } | Phase::Starting { .. } | Phase::Listening) {
             return self.state();
         }
-        if matches!(self.phase, Phase::Finishing { .. } | Phase::Discarding { .. }) {
+        if self.local.is_none() && matches!(self.phase, Phase::Finishing { .. } | Phase::Discarding { .. }) {
             // Still waiting for the previous result; give up on it (keep the user's clipboard).
             self.finish_clipboard(false);
         }
@@ -416,6 +428,18 @@ impl Voice {
         self.report = VoiceReport { engine: Some(self.engine), ..VoiceReport::default() };
         self.clip_saved = None;
         let engine = self.engine;
+        if engine == VoiceEngine::Qwen {
+            self.local = None;
+            self.transcript = None;
+            match qwen::Session::start() {
+                Ok(session) => {
+                    self.local = Some(session);
+                    self.phase = Phase::Listening;
+                }
+                Err(why) => self.phase = Phase::Failed(why.to_owned()),
+            }
+            return self.state();
+        }
         if engine == VoiceEngine::System {
             return self.system_voice();
         }
@@ -462,7 +486,7 @@ impl Voice {
                 }
                 self.send_hotkey(engine);
             }
-            VoiceEngine::System => unreachable!(),
+            VoiceEngine::System | VoiceEngine::Qwen => unreachable!(),
         }
         self.state()
     }
@@ -490,6 +514,11 @@ impl Voice {
 
     /// Second tap: stop listening; the result arrives while `Finishing`.
     pub fn stop(&mut self) -> VoiceState {
+        if let Some(session) = self.local.as_mut() {
+            session.stop();
+            self.phase = Phase::Finishing { stop_sent: Instant::now(), mic_released: None, pasted: None };
+            return self.state();
+        }
         let engine = self.engine;
         match self.phase {
             Phase::Launching { .. } => {
@@ -524,6 +553,11 @@ impl Voice {
     /// DouBaoVoice has no cancel: this stops it like [`stop`](Voice::stop) (it pastes what it
     /// heard; the clipboard is still restored afterwards).
     pub fn cancel(&mut self) {
+        self.transcript = None;
+        if self.local.take().is_some() {
+            self.phase = Phase::Idle;
+            return;
+        }
         let now = Instant::now();
         match (self.engine, &self.phase) {
             (VoiceEngine::DoubaoVoice, Phase::Starting { .. } | Phase::Listening) => {
@@ -563,7 +597,28 @@ impl Voice {
         state
     }
 
+    pub fn take_transcript(&mut self) -> Option<String> {
+        self.transcript.take()
+    }
+
     fn advance(&mut self) -> VoiceState {
+        if let Some(session) = self.local.as_mut() {
+            match session.poll() {
+                Ok(None) => {
+                    if session.recording_expired() && matches!(self.phase, Phase::Listening) {
+                        return self.stop();
+                    }
+                    return self.state();
+                }
+                Ok(Some(text)) => {
+                    self.transcript = Some(text);
+                    self.phase = Phase::Idle;
+                }
+                Err(why) => self.phase = Phase::Failed(why.to_owned()),
+            }
+            self.local = None;
+            return self.state();
+        }
         let engine = self.engine;
         let now = Instant::now();
         match self.phase {
@@ -800,6 +855,7 @@ impl Voice {
 
 fn unavailable_reason(e: VoiceEngine, doubao_exe_setting: Option<&Path>, may_launch: bool) -> Option<String> {
     match e {
+        VoiceEngine::Qwen => qwen::unavailable(),
         VoiceEngine::System => None,
         VoiceEngine::WeType => {
             let tip = format!(r"SOFTWARE\Microsoft\CTF\TIP\{WETYPE_TIP}");
@@ -921,6 +977,7 @@ fn toggle_chord(engine: VoiceEngine) -> Vec<(u16, bool)> {
             let keys = doubao_config().and_then(|c| parse_hotkey(&c.hotkey)).unwrap_or_else(|| vec![VK_F6]);
             chord(&keys)
         }
+        VoiceEngine::Qwen => Vec::new(),
         VoiceEngine::System => chord(&[VK_LWIN, VK_H]),
     }
 }
@@ -1067,7 +1124,7 @@ fn mic_in_use(engine: VoiceEngine, since_filetime: u64, target: Option<(&str, u6
                         t == exe
                     })
             }
-            VoiceEngine::System => false,
+            VoiceEngine::System | VoiceEngine::Qwen => false,
         };
         if !matches {
             return false;
@@ -1211,7 +1268,7 @@ fn blocked_by_elevated_foreground(engine: VoiceEngine) -> Option<String> {
         VoiceEngine::WeType => find_process(|n| n == WETYPE_MIC_EXE),
         VoiceEngine::DoubaoIme => doubao_ime_service(),
         VoiceEngine::DoubaoVoice => find_process(|n| n.starts_with(DOUBAO_PREFIX)),
-        VoiceEngine::System => None,
+        VoiceEngine::System | VoiceEngine::Qwen => None,
     }?;
     let fg_pid = foreground_pid()?;
     // Our own window in front (right after the tray menu, which activates its hidden window):
@@ -1268,7 +1325,7 @@ fn clipboard_from_engine(engine: VoiceEngine, owner_exe: Option<&str>) -> bool {
         (VoiceEngine::DoubaoIme, None) => false,
         (VoiceEngine::DoubaoVoice, Some(n)) => n.starts_with(DOUBAO_PREFIX),
         (VoiceEngine::DoubaoVoice, None) => true,
-        (VoiceEngine::System, _) => false,
+        (VoiceEngine::System | VoiceEngine::Qwen, _) => false,
     }
 }
 

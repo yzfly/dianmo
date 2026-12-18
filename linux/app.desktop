@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=点墨
+Name[en]=Dianmo
+Comment=打开触屏中文键盘
+Icon=io.yzfly.Dianmo.Keyboard
+Exec=dianmo
+Categories=Utility;Accessibility;
+StartupNotify=false

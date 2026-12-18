@@ -170,7 +170,7 @@ impl OnboardingView {
         let (x, w) = self.column();
         let rh = 62.0;
         let y0 = 128.0;
-        VoiceEngineChoice::ALL.iter().enumerate().map(|(i, &e)| (Rect::new(x, y0 + i as f32 * (rh + 10.0), w, rh), e)).collect()
+        VoiceEngineChoice::ALL.iter().filter(|&&e| e != VoiceEngineChoice::Qwen).enumerate().map(|(i, &e)| (Rect::new(x, y0 + i as f32 * (rh + 10.0), w, rh), e)).collect()
     }
 
     fn bar_buttons(&self) -> Vec<(Rect, Target)> {
@@ -360,7 +360,7 @@ impl OnboardingView {
                 VoiceEngineChoice::WeType => "\u{E8BD}",
                 VoiceEngineChoice::DoubaoIme => "\u{E765}",
                 VoiceEngineChoice::Doubao => "\u{E720}",
-                VoiceEngineChoice::System => "\u{E7F8}",
+                VoiceEngineChoice::Qwen | VoiceEngineChoice::System => "\u{E7F8}",
             };
             let ib = Rect::new(r.x + 18.0, r.y + (r.h - 40.0) / 2.0, 40.0, 40.0);
             c.fill_rect(ib, 10.0, if sel { t.accent_soft } else { t.fill });

@@ -69,6 +69,7 @@ pub struct DianmoApp {
     clip_updates: u64,
     /// A password field has focus: clipboard changes are not recorded.
     password_focus: bool,
+    focused_field: Option<u64>,
     /// Voice input through the selected engine (TODO #27 / #29).
     voice: Voice,
     /// The voice state last shown (mic keys, ball, failure toast).
@@ -257,6 +258,7 @@ impl DianmoApp {
             clip_watch: None,
             clip_updates: 0,
             password_focus: false,
+            focused_field: None,
             voice,
             voice_shown: VoiceState::Idle,
             ball_listening: false,
@@ -756,6 +758,17 @@ impl DianmoApp {
 
     /// The mic key or the voice-mode ball: start or stop voice input.
     fn voice_toggle(&mut self, view: &mut dyn View, host: &mut HostControl) -> Response {
+        if self.voice.engine() == VoiceEngine::Qwen && (self.password_focus || self.focused_field.is_none()) {
+            let msg = if self.password_focus { "密码框中不能听写" } else { "请先点一下输入框" };
+            if host.is_visible()
+                && let Some(kv) = view.as_any_mut().and_then(|a| a.downcast_mut::<KeyboardView>())
+            {
+                return kv.show_toast(msg, now_ms());
+            }
+            host.reveal_ball(VOICE_FAIL_BUBBLE_MS);
+            host.proxy().post(ShowBubble(msg.to_owned(), VOICE_FAIL_BUBBLE_MS));
+            return Response::none();
+        }
         // The engine types into the target app: nothing of ours may be half-composed there.
         // (The view already released its latched modifiers.)
         let r = if self.ctl.is_composing() { self.input(Action::ClearComposition, view) } else { Response::none() };
@@ -823,7 +836,12 @@ impl DianmoApp {
         self.voice_timer = false;
         let was_active = self.voice.state().is_active();
         self.voice.poll();
-        let r = self.voice_sync(view, host);
+        let mut r = self.voice_sync(view, host);
+        if let Some(text) = self.voice.take_transcript()
+            && !self.password_focus && !self.ctl.is_composing()
+        {
+            r = merge(r, self.input(Action::Text(text), view));
+        }
         if was_active && !self.voice.state().is_active() {
             self.check_voice_engines(host);
         }
@@ -832,6 +850,7 @@ impl DianmoApp {
 
     fn set_voice_engine(&mut self, e: VoiceEngine, view: &mut dyn View, host: &mut HostControl) -> Response {
         self.voice.set_engine(e); // cancels a running session
+        self.sync_focus_watch(host);
         if self.settings.voice_engine != e.as_setting() {
             self.settings.voice_engine = e.as_setting().to_owned();
             self.save();
@@ -1212,8 +1231,9 @@ impl DianmoApp {
     fn sync_focus_watch(&mut self, host: &mut HostControl) {
         self.autoshow.reset();
         let guard_clipboard = self.clip_watch.is_some() && self.settings.clip_skip_passwords;
-        if disabled("focus") || !(self.settings.auto_show || guard_clipboard) {
+        if disabled("focus") || !(self.settings.auto_show || guard_clipboard || self.voice.engine() == VoiceEngine::Qwen) {
             self.password_focus = false;
+            self.focused_field = None;
             self.focus = None;
             return;
         }
@@ -1241,6 +1261,17 @@ impl DianmoApp {
     fn on_focus(&mut self, ev: FocusEvent, view: &mut dyn View, host: &mut HostControl) -> Response {
         // Clipboard privacy also needs these events when automatic keyboard display is off.
         self.password_focus = matches!(ev, FocusEvent::Editable { kind: FieldKind::Password, .. });
+        let field = match ev {
+            FocusEvent::Editable { field, .. } => Some(field),
+            _ => None,
+        };
+        if self.voice.engine() == VoiceEngine::Qwen && self.voice_running()
+            && (field != self.focused_field || self.password_focus)
+        {
+            self.voice.cancel();
+            let _ = self.voice_sync(view, host);
+        }
+        self.focused_field = field;
         if !self.settings.auto_show {
             return Response::none();
         }

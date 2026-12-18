@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component>
+  <name>org.freedesktop.IBus.Dianmo</name>
+  <description>Dianmo touch keyboard</description>
+  <exec>/usr/libexec/dianmo/engine.py</exec>
+  <version>0.2.15</version>
+  <author>Dianmo</author>
+  <license>GPL-3.0</license>
+  <homepage>https://github.com/yzfly/dianmo</homepage>
+  <engines>
+    <engine>
+      <name>dianmo</name>
+      <longname>点墨 Dianmo</longname>
+      <language>zh_CN</language>
+      <license>GPL-3.0</license>
+      <author>Dianmo</author>
+      <icon>/usr/share/pixmaps/dianmo.png</icon>
+      <layout>default</layout>
+      <symbol>墨</symbol>
+      <description>触屏全拼、九键与实体键盘</description>
+      <setup>/usr/libexec/dianmo/settings.py</setup>
+    </engine>
+  </engines>
+</component>

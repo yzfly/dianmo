@@ -317,7 +317,7 @@ fn voice(m: &SettingsModel) -> Vec<Block> {
         buttons.push(Button::new("自动查找", ButtonKind::Secondary, A::ResetDoubaoExe));
     }
     vec![
-        Block::Group { title: Some("语音引擎".into()), rows, note: Some("点墨通过所选引擎的快捷键启动语音输入，识别由引擎完成，点墨不上传任何声音。".into()) },
+        Block::Group { title: Some("语音引擎".into()), rows, note: Some("选择 Qwen 后才可启动本地听写。其他引擎通过快捷键启动，录音由对应软件处理。".into()) },
         group(
             "更多",
             vec![

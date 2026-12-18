@@ -1,6 +1,6 @@
 # 点墨 Dianmo · 需求清单
 
-**核心目标**：让 Surface（Windows，纯触屏、没有实体键盘）上的中文输入像手机输入法一样好用。
+**核心目标**：让手机、平板、Linux 和 Windows 触屏设备都能方便地输入中文，兼顾外接键盘。
 
 用户的每条需求都按原意润色后记在这里（语音转写，已纠错），一项一项做完勾掉。设计见 `docs/DESIGN.md`。
 
@@ -64,6 +64,10 @@
 | 54 | 2026-12-11 | [社区 issue #18](https://github.com/yzfly/dianmo/issues/18) 希望在工具栏直接切换悬浮键盘 | 点「悬浮」或「停靠」即可切换，设置页同步记住选择 |
 | 55 | 2026-12-11 | [社区 issue #19](https://github.com/yzfly/dianmo/issues/19) 按住退格时应持续删除，直到松手 | 高频触点更新时保留原定的连删时间 |
 | 56 | 2026-12-11 | [社区 issue #20](https://github.com/yzfly/dianmo/issues/20) 希望在触屏上精确移动光标 | 九宫格空闲时用四向摇杆定位光标，组字时原位显示「重输」 |
+| 57 | 2026-12-17 | 长期推进触屏优先的跨平台输入，支持 Android、iOS、Windows 与实体键盘；Qwen3-ASR-0.6B 作为可选包，仅开启时使用 | 首版开发包已构建。移动端模拟环境通过，Windows 真机和各端麦克风待验，见 [分平台记录](docs/CROSS_PLATFORM.md#验收记录) |
+| 58 | 2026-12-17 | 重点适配 Linux，在 README 说明清楚 | ✅ 已构建 AMD64、ARM64 基础包与独立听写包，[README](README.md#linux-开发版) 已补齐。X11、Sway 虚拟桌面通过，实机待验 |
+| 59 | 2026-12-17 | Linux 安装后直接使用，用户无需了解输入法框架 | ✅ 独立版为默认入口，DEB、RPM 和 AppImage 已构建。X11 与 Sway 已验证跨应用上屏，实机范围见 [验收记录](docs/CROSS_PLATFORM.md#验收记录) |
+| 60 | 2026-12-17 | 以最大化性能为长期目标，不计开发成本 | ✅ Linux 独立版已原生化，双架构交付，保留[同机基线、性能报告及回归方法](docs/LINUX_PERFORMANCE.md) |
 
 ## 待清理 / 收尾
 

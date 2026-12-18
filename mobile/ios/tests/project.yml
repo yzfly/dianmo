@@ -1,0 +1,18 @@
+name: Touch
+targets:
+  Touch:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources: [Touch.swift]
+    settings:
+      GENERATE_INFOPLIST_FILE: YES
+      PRODUCT_BUNDLE_IDENTIFIER: io.yzfly.dianmo.touchtests
+      SWIFT_VERSION: "5.0"
+schemes:
+  Touch:
+    build:
+      targets:
+        Touch: [test]
+    test:
+      targets: [Touch]

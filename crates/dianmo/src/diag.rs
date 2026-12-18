@@ -38,6 +38,7 @@ fn voice_label(engine: &str) -> &str {
         "doubao_ime" => "豆包输入法",
         "doubao" => "豆包语音（第三方）",
         "system" => "系统语音（Win+H）",
+        "qwen3_asr" => "Qwen3-ASR-0.6B（离线）",
         other => other,
     }
 }

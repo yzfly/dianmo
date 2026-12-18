@@ -46,7 +46,7 @@ pub struct Settings {
     /// `pc_keyboard` keys, which are still read.
     pub input_mode: InputMode,
     /// Voice engine: `wetype` (微信输入法, default) | `doubao_ime` (豆包输入法) | `doubao` (third-party
-    /// 豆包语音) | `system` (Win+H).
+    /// 豆包语音) | `system` (Win+H) | `qwen3_asr` (optional offline package).
     /// Kept as the setting string; `voice::VoiceEngine::from_setting` parses it.
     pub voice_engine: String,
     /// 豆包语音's exe (empty = look in the usual places).
@@ -227,7 +227,7 @@ impl Settings {
                 "voice_mode" => voice_mode = parse_bool(v).unwrap_or(false),
                 "voice_engine" => {
                     let v = v.to_ascii_lowercase();
-                    if matches!(v.as_str(), "wetype" | "doubao_ime" | "doubao" | "system") {
+                    if matches!(v.as_str(), "wetype" | "doubao_ime" | "doubao" | "system" | "qwen3_asr") {
                         s.voice_engine = v;
                     }
                 }
@@ -453,6 +453,7 @@ mod tests {
         assert_eq!(Settings::parse("saved_desktop_mode_auto_invoke=0\n").saved_tabtip, None);
         assert_eq!(Settings::parse("height=NaN").height, 1.0);
         assert_eq!(s.voice_engine, "wetype", "default engine");
+        assert_eq!(Settings::parse("voice_engine=qwen3_asr").voice_engine, "qwen3_asr");
         assert_eq!(Settings::parse("voice_engine=System").voice_engine, "system");
         assert_eq!(Settings::parse("voice_engine=bogus").voice_engine, "wetype");
         assert_eq!(Settings::parse("voice_engine=doubao_ime").voice_engine, "doubao_ime");

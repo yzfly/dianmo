@@ -4,24 +4,91 @@
 
 # 点墨 Dianmo
 
-*A phone-style Chinese touch keyboard for Surface and other Windows tablets.*
+*A touch-first Chinese keyboard for Linux, Windows, Android, iPhone and iPad.*
 
 **指尖一点，落字成墨**
 
-为 Surface 等 Windows 触屏设备打造的中文输入法：拆掉键盘之后，打字也能像在手机上一样顺手。
+触屏优先的中文输入法。Linux、Android 和 iOS / iPadOS 提供开发版，Windows 版已发布。
 
 [![Release](https://img.shields.io/github/v/release/yzfly/dianmo?label=Release)](https://github.com/yzfly/dianmo/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
+[![Linux](https://img.shields.io/badge/Linux-DEB%20%7C%20RPM%20%7C%20AppImage-146b68.svg)](#linux-开发版)
 [![Platform: Windows 10/11](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0078D6.svg)](#安装)
 [![Rust](https://img.shields.io/badge/Rust-2024%20edition-orange.svg?logo=rust)](https://www.rust-lang.org)
 
-[下载安装](#安装) · [功能](#功能) · [使用技巧](#使用技巧) · [常见问题](#常见问题) · [从源码构建](#从源码构建)
+[Linux 安装](#linux-开发版) · [各平台进展](#跨平台开发版) · [Windows 安装](#安装) · [功能](#功能) · [使用技巧](#使用技巧) · [常见问题](#常见问题) · [从源码构建](#从源码构建)
 
 <img src="docs/assets/kb-02-pinyin-composing.png" alt="点墨宽屏键盘：全拼输入「ni hao」" width="100%">
 
 <sub>Surface 横屏下的宽屏布局：常驻数字行、电脑按键、右侧编辑区，候选词就在键盘上。</sub>
 
 </div>
+
+## 跨平台开发版
+
+| 平台 | 触屏与实体键盘 | 当前交付 |
+|---|---|---|
+| **Linux** | 打开点墨即可使用触屏键盘。支持全拼、九键、悬浮、自动展开和实体键盘写字板 | AMD64、ARM64 的 [DEB、RPM、AppImage](#linux-开发版)，无需更换系统输入法 |
+| Windows 10 / 11 | 宽屏、悬浮、九宫格、双拼和电脑键盘。实体键盘沿用系统输入法 | [已发布的 Windows 安装包](#安装)，离线听写另见开发版 |
+| Android 8+ | 系统输入法，支持外接键盘打拼音、数字选词和快捷键透传 | 基础版或带听写的开发签名 APK |
+| iPhone / iPad，iOS 16+ | 原生键盘扩展，外接键盘保留系统行为，听写放在主应用 | 未签名 IPA，真机需为主应用和键盘扩展签名 |
+
+**Qwen3-ASR-0.6B 离线听写默认关闭。** 基础版不带模型。安装语音包、开启开关、点按录音是三个独立步骤。已有 Windows 发行包不包含本次开发功能。
+
+[各平台安装、构建与测试说明](docs/CROSS_PLATFORM.md) · [离线听写](docs/CROSS_PLATFORM.md#离线听写) · [验收记录](docs/CROSS_PLATFORM.md#验收记录)
+
+## Linux 开发版
+
+**安装一个点墨基础包，打开就能打字。** 不用添加系统输入源，不用更换原来的输入法。普通打字无需下载语音模型。Linux 独立版使用原生程序，运行时无需 Python。
+
+<img src="docs/assets/linux-standalone.png" width="100%" alt="Linux 独立版点墨键盘，向另一个应用输入 nihao，点选“你好”即可上屏">
+
+在同一台 AMD64 虚拟桌面上，启动到键盘可见的中位时间从 145 ms 降到 64 ms，首选出现从 10.93 ms 降到 4.12 ms，按比例分摊共享内存后的占用从 40.4 MiB 降到 21.1 MiB。详见[测试条件和原始数据](docs/LINUX_PERFORMANCE.md)。
+
+### 我该下载哪个包
+
+[Linux 独立版 v0.2.15-linux.2](https://github.com/yzfly/dianmo/releases/tag/v0.2.15-linux.2) 提供以下安装包。普通打字只需下载一个基础包。
+
+| 电脑或系统 | 选一个基础包 | 怎么打开 |
+|---|---|---|
+| Ubuntu、Debian 等 | [dianmo_amd64.deb](https://github.com/yzfly/dianmo/releases/download/v0.2.15-linux.2/dianmo_amd64.deb) 或 [dianmo_arm64.deb](https://github.com/yzfly/dianmo/releases/download/v0.2.15-linux.2/dianmo_arm64.deb) | 用系统的软件安装器打开，安装后在应用菜单搜索「点墨」 |
+| Fedora 等 RPM 系统 | [dianmo-0.2.15-0.2.linux.x86_64.rpm](https://github.com/yzfly/dianmo/releases/download/v0.2.15-linux.2/dianmo-0.2.15-0.2.linux.x86_64.rpm) 或 [dianmo-0.2.15-0.2.linux.aarch64.rpm](https://github.com/yzfly/dianmo/releases/download/v0.2.15-linux.2/dianmo-0.2.15-0.2.linux.aarch64.rpm) | 用系统的软件安装器打开，安装后搜索「点墨」 |
+| 想先试用，不安装 | [Dianmo-x86_64.AppImage](https://github.com/yzfly/dianmo/releases/download/v0.2.15-linux.2/Dianmo-x86_64.AppImage) 或 [Dianmo-aarch64.AppImage](https://github.com/yzfly/dianmo/releases/download/v0.2.15-linux.2/Dianmo-aarch64.AppImage) | 在文件属性中允许作为程序执行，再双击打开。需要系统已有 GTK 3 和 AT-SPI 2 等桌面组件，缺少组件时建议用上面的安装包 |
+
+大部分 Intel、AMD 电脑选 **amd64 / x86_64**，ARM 设备选 **arm64 / aarch64**。不确定时运行 `uname -m`。开发包未签名，请使用可信来源并核对 [SHA-256 校验值](https://github.com/yzfly/dianmo/releases/download/v0.2.15-linux.2/SHA256SUMS.txt)。
+
+### 第一次打字
+
+1. 打开「点墨」，点一下想输入文字的地方。键盘顶部显示「直接输入」后，在键盘上点 `nihao`，再点「你好」。
+2. 想单手输入，点「九键」，按 `64426`。长按退格可以连删，未组字时左右滑动空格移动光标。
+3. 键盘挡住输入框时点「移到顶部」。点「收起」保留一个小按钮，点它即可恢复。设置里可以选择自动展开、使用小尺寸悬浮键盘、登录后启动。X11 下可拖动小键盘顶部移动位置。
+4. **没有显示「直接输入」时**，点墨会把文字暂存在键盘上。点「复制」，回到应用粘贴。点「设置」可打开写字板，使用实体键盘输入拼音，按空格选词。普通应用里的实体键盘继续按原来的方式工作。
+
+点墨通过桌面无障碍接口识别可编辑控件。不读取输入框正文，不监听全局按键，复制暂存内容时才会写入剪贴板。识别到密码框时暂停输入和听写。请勿在写字板中输入密码。浏览器、终端、沙箱应用及部分桌面可能不提供直接写入能力，暂存内容退出后清除。
+
+### 离线听写（可选）
+
+**Qwen3-ASR-0.6B 默认关闭。** 需要时安装同一包格式的 `dianmo-qwen` 识别程序和 `dianmo-qwen-model` 通用模型包（约 814 MiB）。重开点墨，在「设置」里开启听写。点「完成」，再点一个支持直接输入的文本框，点「听写」开始，点「结束」后在本机识别。最长 30 秒，切换输入框、收起键盘或关闭开关会取消本次任务。需要可用的麦克风和桌面录音服务。
+
+### 兼容性与卸载
+
+- 已在 Ubuntu 24.04 的 X11 虚拟桌面和 Sway 1.9 的 Wayland 会话验证跨应用输入。ARM64 版在 QEMU 模拟环境中验证了全拼、九键和跨应用输入。GNOME、KDE、实体触屏和麦克风仍需实机验证。各桌面允许的窗口行为不同，部分环境只能使用普通窗口和写字板。
+- 在设置里关闭登录自启、退出点墨，再用系统的软件管理器卸载。AppImage 直接删除文件即可。语音组件可单独卸载。
+- [命令行安装、源码构建、可选兼容插件和测试记录](docs/CROSS_PLATFORM.md#linux-打包与回归)
+
+## Android 和 iOS 开发版
+
+移动端支持横滑选词、长按退格连删和滑动空格移动光标。Android 还支持外接键盘组字与数字选词。[安装和试用步骤](docs/CROSS_PLATFORM.md#试用范围)
+
+<p align="center">
+  <img src="docs/assets/android-pinyin.png" width="24%" alt="Android 12 点墨全拼">
+  <img src="docs/assets/iphone-t9.png" width="24%" alt="iPhone 点墨九键">
+  <img src="docs/assets/ipad-numbers.png" width="48%" alt="iPad mini 横屏数字布局">
+</p>
+
+---
+
+**下文介绍 Windows 桌面版。** [返回 Linux 安装说明](#linux-开发版)
 
 ## 为什么做点墨
 
@@ -116,7 +183,7 @@ Surface 拆掉键盘后只剩触屏，而 Windows 上的中文输入是为实体
 
 ### 语音
 
-点墨自己不带识别模型，而是替你按下已安装的输入法的语音快捷键，让纯触屏也能「点一下说话」：
+默认使用已安装的语音工具。开发版也可单独安装 Qwen3-ASR-0.6B 离线包，在「设置 › 语音」中手动选中才会使用。
 
 - **微信输入法**（默认，推荐）：点麦克风键开始，再点一下结束，识别准、带标点。
 - **豆包输入法**：暂时用不了。实测豆包输入法 0.9 不响应模拟的按键（右 Alt+空格、按住右 Alt 都没反应），点墨调不起它的语音，等它支持后再接通。
@@ -290,7 +357,7 @@ Windows 不允许普通权限的程序往管理员权限的窗口（比如管理
 - 剪贴板历史只在内存里，退出就没了；只有你手动固定的条目会存到本机的 `%APPDATA%\Dianmo\clips.txt`。
 - 密码框里的复制、密码管理器标记为不记录的内容不会进历史；剪贴板历史也可以在设置里关掉。
 - 「导出诊断包」只包含日志和设置，不含剪贴板和词库内容，路径里的用户名会被替换掉。
-- 语音识别由你选择的输入法（微信输入法、豆包输入法等）完成，遵循它们各自的隐私政策。
+- 选择第三方语音工具时，录音遵循对应软件的隐私政策。手动启用 Qwen3-ASR-0.6B 后在本机识别，不上传录音。
 
 </details>
 
@@ -333,7 +400,9 @@ $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).pack
 
 **维护者发布**：将每个架构的 `dianmo.exe`、`dianmo-setup.exe`、`dianmo-pack.exe` 和 `probe.exe` 放在 ZIP 根目录，以 `bin-x64.zip`、`bin-arm64.zip` 上传到同一 GitHub Release 草稿。运行 Actions 中的 **Package and verify Windows installers**，填写草稿标签（例如 `v0.2.4`）。工作流在两种原生 Windows 环境中编译词典、生成安装包，并验证安装、启动、中文候选和卸载。下载通过验证的 `installer-x64` 与 `installer-arm64` 产物，将里面的两个 EXE 上传到草稿，移除两个构建用 ZIP，再发布。
 
-**在 Linux 上开发**：界面和输入逻辑是纯 Rust，可以直接测试；Windows 部分只做类型检查。
+**在 Linux 上检查 Windows 代码**
+
+下面的命令测试 Rust 逻辑并检查 Windows 目标。Linux 独立键盘的构建入口是 [linux/build.sh](linux/build.sh)。
 
 ```bash
 cargo test --workspace
@@ -346,6 +415,9 @@ cargo run -p dianmo-ui --example preview -- /tmp/dianmo-preview
 
 | 目录 | 说明 |
 |---|---|
+| `linux` | 独立触屏键盘、可选 IBus 插件、听写进程及 DEB、RPM、AppImage 打包 |
+| `mobile` | Android 输入法、iOS 键盘扩展和 Linux 共用的离线组字模块 |
+| `scripts/qwen` | Qwen3-ASR-0.6B 资源校验、离线识别接口和构建脚本 |
 | `crates/dianmo-core` | 纯逻辑：引擎 / 上屏接口，手机输入法规则的状态机 |
 | `crates/dianmo-ui` | 纯逻辑：键盘界面（布局、候选条、手势）、设置窗口、关于、新手引导，通过 `Canvas` 绘制 |
 | `crates/dianmo-rime` | 运行时加载 `rime.dll`，实现拼音引擎；词库预编译 |
@@ -378,6 +450,7 @@ cargo run -p dianmo-ui --example preview -- /tmp/dianmo-preview
 - [windows-rs](https://github.com/microsoft/windows-rs)：微软官方的 Rust Windows API 绑定
 - [miniz_oxide](https://github.com/Frommi/miniz_oxide)：纯 Rust 的压缩库，用于安装包
 - [tiny-skia](https://github.com/RazrFalcon/tiny-skia)、[ab_glyph](https://github.com/alexheretic/ab-glyph)：开发时渲染键盘预览图
+- [Qwen3-ASR](https://github.com/QwenLM/Qwen3-ASR)、[ONNX 转换](https://github.com/Wasser1462/Qwen3-ASR-onnx)、[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)、[ONNX Runtime](https://github.com/microsoft/onnxruntime) 为可选离线听写提供模型与本地推理
 - [Rust](https://www.rust-lang.org)：让点墨小巧、快速、省电
 
 ## 许可证与作者

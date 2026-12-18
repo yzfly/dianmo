@@ -555,7 +555,7 @@ fn toast_shows_and_goes_away() {
 }
 
 #[test]
-fn voice_page_lists_four_engines_without_fallback() {
+fn voice_page_lists_all_engines_without_fallback() {
     let blocks = pages::build(Page::Voice, &SettingsModel::default());
     let keys: Vec<String> = blocks
         .iter()
@@ -634,4 +634,16 @@ fn fuzzy_and_user_dict_show_progress() {
     t.v.set_model(SettingsModel { user_dict_status: Status::ok("已导入 12 个词"), ..t.v.model().clone() });
     t.tap("导出");
     assert_eq!(t.take_actions(), vec![SettingsAction::ExportUserDict]);
+}
+
+#[test]
+fn offline_asr_is_explicit_even_when_installed() {
+    let mut model = SettingsModel::default();
+    model.engines.qwen.available = true;
+    assert_ne!(model.voice_engine, VoiceEngineChoice::Qwen);
+    assert_ne!(model.engines.recommended(), VoiceEngineChoice::Qwen);
+    assert!(model.apply(&SettingsAction::SetVoiceEngine(VoiceEngineChoice::Qwen)));
+    assert_eq!(model.voice_engine.key(), "qwen3_asr");
+    assert!(model.apply(&SettingsAction::SetVoiceEngine(VoiceEngineChoice::WeType)));
+    assert_ne!(model.voice_engine, VoiceEngineChoice::Qwen);
 }

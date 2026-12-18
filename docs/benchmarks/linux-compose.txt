@@ -1,0 +1,8 @@
+360000 records, 265079 equivalent queries
+CPU us/query baseline 4.562 native 1.189
+CPU us/query baseline 4.776 native 1.132
+CPU us/query baseline 4.923 native 1.141
+CPU us/query baseline 4.471 native 1.129
+CPU us/query baseline 4.441 native 1.122
+CPU us/query baseline 4.456 native 1.119
+CPU us/query baseline 4.510 native 1.119

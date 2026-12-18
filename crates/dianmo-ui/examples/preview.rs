@@ -856,6 +856,7 @@ fn demo_model() -> SettingsModel {
                 ..Default::default()
             },
             doubao: EngineStatus { available: false, detail: "未检测到豆包语音".into(), ..Default::default() },
+            qwen: EngineStatus::default(),
             system: EngineStatus { available: true, detail: "Windows 自带，随时可用".into(), ..Default::default() },
         },
         clip_count: 36,

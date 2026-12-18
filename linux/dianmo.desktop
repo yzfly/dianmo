@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=点墨设置
+Name[en]=Dianmo Settings
+Icon=dianmo
+Exec=/usr/libexec/dianmo/settings.py
+Categories=Settings;Utility;
+StartupNotify=true
