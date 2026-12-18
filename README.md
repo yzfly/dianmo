@@ -31,11 +31,11 @@
 | **Linux** | 打开点墨即可使用触屏键盘。支持全拼、九键、悬浮、自动展开和实体键盘写字板 | AMD64、ARM64 的 [DEB、RPM、AppImage](#linux-开发版)，无需更换系统输入法 |
 | Windows 10 / 11 | 宽屏、悬浮、九宫格、双拼和电脑键盘。实体键盘沿用系统输入法 | [正式版](#安装) · [x64 便携版](https://github.com/yzfly/dianmo/releases/download/v0.2.15-linux.2/Dianmo-Windows-x64.zip) · [ARM64 便携版](https://github.com/yzfly/dianmo/releases/download/v0.2.15-linux.2/Dianmo-Windows-arm64.zip) |
 | Android 8+ | 系统输入法，支持外接键盘打拼音、数字选词和快捷键透传 | [基础版 APK](https://github.com/yzfly/dianmo/releases/download/v0.2.15-linux.2/Dianmo-basic.apk) · [语音版 APK](https://github.com/yzfly/dianmo/releases/download/v0.2.15-linux.2/Dianmo-voice.apk)（开发签名） |
-| iPhone / iPad，iOS 16+ | 原生键盘扩展，外接键盘保留系统行为，听写放在主应用 | [基础版 IPA](https://github.com/yzfly/dianmo/releases/download/v0.2.15-linux.2/Dianmo-basic-unsigned.ipa) · [语音版 IPA](https://github.com/yzfly/dianmo/releases/download/v0.2.15-linux.2/Dianmo-voice-unsigned.ipa)（均未签名） |
+| iPhone / iPad，iOS 16+ | 原生键盘扩展，外接键盘保留系统行为，听写放在主应用 | [分发签名版与未签名版](#android-和-ios-开发版) · 均不能直接侧载 |
 
 **Qwen3-ASR-0.6B 离线听写默认关闭。** 基础版不带模型。安装语音包、开启开关、点按录音是三个独立步骤。Windows 便携开发版可选 [x64 听写包](https://github.com/yzfly/dianmo/releases/download/v0.2.15-linux.2/Dianmo-Qwen3-ASR-x64.zip) · [ARM64 听写包](https://github.com/yzfly/dianmo/releases/download/v0.2.15-linux.2/Dianmo-Qwen3-ASR-arm64.zip)。Windows 正式版不含本次开发功能。
 
-[跨平台预发布](https://github.com/yzfly/dianmo/releases/tag/v0.2.15-linux.2) · [Android、iOS、Windows 校验值](https://github.com/yzfly/dianmo/releases/download/v0.2.15-linux.2/SHA256SUMS-Android-iOS-Windows.txt) · [各平台安装、构建与测试说明](docs/CROSS_PLATFORM.md) · [离线听写](docs/CROSS_PLATFORM.md#离线听写) · [验收记录](docs/CROSS_PLATFORM.md#验收记录)
+[跨平台预发布](https://github.com/yzfly/dianmo/releases/tag/v0.2.15-linux.2) · [Android、未签名 IPA、Windows 校验值](https://github.com/yzfly/dianmo/releases/download/v0.2.15-linux.2/SHA256SUMS-Android-iOS-Windows.txt) · [各平台安装、构建与测试说明](docs/CROSS_PLATFORM.md) · [离线听写](docs/CROSS_PLATFORM.md#离线听写) · [验收记录](docs/CROSS_PLATFORM.md#验收记录)
 
 ## Linux 开发版
 
@@ -78,7 +78,14 @@
 
 ## Android 和 iOS 开发版
 
-Android 基础版与语音版使用相同的开发签名，任选一个安装。iPhone 和 iPad 的 IPA 需为主应用和键盘扩展分别签名后才能在真机安装。
+Android 基础版与语音版使用相同的开发签名，任选一个安装。
+
+**iPhone 和 iPad 用户请注意**，以下 IPA 均不能从 GitHub 下载后直接安装。目前没有 App Store 或 TestFlight 下载入口。
+
+| iOS / iPadOS 16+ | 下载 | 用途 |
+|---|---|---|
+| Apple Distribution 签名 | [基础版 IPA](https://github.com/yzfly/dianmo/releases/download/v0.2.15-linux.2/Dianmo-basic-AppStore.ipa) · [语音版 IPA](https://github.com/yzfly/dianmo/releases/download/v0.2.15-linux.2/Dianmo-voice-AppStore.ipa) | 使用[App Store Connect 分发签名](https://developer.apple.com/help/account/provisioning-profiles/create-an-app-store-provisioning-profile/)，主应用与键盘扩展均已验签。[校验值](https://github.com/yzfly/dianmo/releases/download/v0.2.15-linux.2/SHA256SUMS-iOS-AppStore.txt) |
+| 未签名 | [基础版 IPA](https://github.com/yzfly/dianmo/releases/download/v0.2.15-linux.2/Dianmo-basic-unsigned.ipa) · [语音版 IPA](https://github.com/yzfly/dianmo/releases/download/v0.2.15-linux.2/Dianmo-voice-unsigned.ipa) | 供开发者使用自己的证书和描述文件分别签署主应用与键盘扩展 |
 
 移动端支持横滑选词、长按退格连删和滑动空格移动光标。Android 还支持外接键盘组字与数字选词。[安装和试用步骤](docs/CROSS_PLATFORM.md#试用范围)
 

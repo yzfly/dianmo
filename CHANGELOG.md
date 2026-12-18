@@ -7,7 +7,8 @@
 - 新增 Linux 独立触屏键盘，支持全拼、九键、跨应用输入、实体键盘写字板和悬浮模式。AMD64 与 ARM64 提供 DEB、RPM、AppImage，无需更换系统输入法。
 - 原生键盘按需读取词库并复用按键与候选栏。AMD64 同机测试中，启动中位数由 145 ms 降至 64 ms。[原始数据与复现步骤](docs/LINUX_PERFORMANCE.md)
 - 可选 Qwen3-ASR-0.6B 离线听写默认关闭。Linux 的识别程序与模型分别打包。
-- 同一预发布提供 Android 开发签名 APK、iOS / iPadOS 未签名 IPA、Windows x64 和 ARM64 便携版。移动端可选基础版或含模型的语音版，Windows 便携版可另装同架构听写包。Windows 正式版保持 v0.2.15。
+- 同一预发布提供 Android 开发签名 APK、iOS / iPadOS 分发签名版与未签名版 IPA、Windows x64 和 ARM64 便携版。移动端可选基础版或含模型的语音版，Windows 便携版可另装同架构听写包。Windows 正式版保持 v0.2.15。
+- iOS 基础版和语音版均提供 Apple Distribution 签名包。签名用于 App Store Connect，无法直接侧载。
 
 ## [0.2.15] - 2026-12-11
 

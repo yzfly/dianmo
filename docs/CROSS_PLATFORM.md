@@ -2,14 +2,14 @@
 
 ## 试用范围
 
-[到 GitHub Releases 下载跨平台开发版](https://github.com/yzfly/dianmo/releases/tag/v0.2.15-linux.2)。标签沿用最先发布的 Linux 版本。Linux 的文件使用 `SHA256SUMS.txt` 校验，Android、iOS 和 Windows 开发包使用 `SHA256SUMS-Android-iOS-Windows.txt` 校验。
+[到 GitHub Releases 下载跨平台开发版](https://github.com/yzfly/dianmo/releases/tag/v0.2.15-linux.2)。标签沿用最先发布的 Linux 版本。Linux 的文件使用 `SHA256SUMS.txt` 校验，iOS 分发签名包使用 `SHA256SUMS-iOS-AppStore.txt` 校验，Android、未签名 IPA 和 Windows 开发包使用 `SHA256SUMS-Android-iOS-Windows.txt` 校验。
 
 | 设备 | 安装与切换 | 触屏与键盘 |
 |---|---|---|
 | Linux AMD64、ARM64 | 选对应架构的 DEB、RPM 或 AppImage，打开「点墨」。[使用步骤](../README.md#linux-开发版) | 独立触屏键盘，可直接输入或暂存复制。实体键盘沿用系统行为，也可在点墨写字板里打拼音 |
 | Windows 10/11 x64、ARM64 | 解压对应架构的开发包，运行 `Dianmo-Preview.cmd`。试用实例使用单独的设置目录。先退出其他正在运行的点墨实例，避免两个触屏键盘同时弹出 | 保留 Rime、双拼、九宫格、悬浮、电脑键盘和语音球。实体键盘沿用前台应用和系统输入法 |
 | Android 8 及以上 | 安装开发签名 APK，打开点墨，按页内两步启用并选择点墨。基础版与语音版使用相同应用 ID 和签名，任选其一 | 触屏和实体键盘可以混用。全拼模式用小写字母组字，空格选首项，1–9 选词，回车输入原文，Esc 取消。组合键交还系统 |
-| iOS / iPadOS 16 及以上 | IPA 未签名，真机需要给主程序和内嵌键盘扩展分别签名。安装后进入「设置 › 通用 › 键盘 › 键盘 › 添加新键盘」，选择点墨，长按地球键切换 | 无需完全访问。外接键盘保留系统行为。安全输入框及禁用第三方键盘的应用由系统接管 |
+| iOS / iPadOS 16 及以上 | [选择 IPA](../README.md#android-和-ios-开发版)。App Store 分发签名包无法直接侧载。自行签名时，请用未签名包，分别签署主程序和键盘扩展。安装后进入「设置 › 通用 › 键盘 › 键盘 › 添加新键盘」，选择点墨，长按地球键切换 | 无需完全访问。外接键盘保留系统行为。安全输入框及禁用第三方键盘的应用由系统接管 |
 
 移动端点「九键」或「全拼」切换拼音布局，点「英」或「中」切换语言。按键松手上屏。滑动候选栏可看更多候选，点左侧编码提交原文。空格选首项，未组字时左右滑动空格移动光标，长按退格连续删除。点「123」进数字页，点「返回」回到之前的布局。
 
@@ -55,7 +55,7 @@ scripts/qwen/windows.sh x64
 scripts/qwen/windows.sh arm64
 ```
 
-Windows 语音包输出为 `dist/<架构>/qwen3-asr/`。Android 开发签名保存在 `~/.local/share/dianmo-dev/debug.jks`，可通过 `DIANMO_DEBUG_KEY` 指定路径。它仅供本地测试，不能用作正式发行签名。iOS 模拟器产物在 `target/iPhoneSimulator-basic/Payload/Dianmo.app`。把两种 APK 和两种 IPA 放在同一目录，运行 `python3 mobile/verify-packages.py dist` 检查 APK 签名、权限、库与模型分布，以及 iOS 扩展的访问权限。
+Windows 语音包输出为 `dist/<架构>/qwen3-asr/`。Android 开发签名保存在 `~/.local/share/dianmo-dev/debug.jks`，可通过 `DIANMO_DEBUG_KEY` 指定路径。它仅供本地测试，不能用作正式发行签名。iOS 模拟器产物在 `target/iPhoneSimulator-basic/Payload/Dianmo.app`。把两种 APK 和两种未签名 IPA 放在同一目录，运行 `python3 mobile/verify-packages.py dist` 检查 APK 签名、权限、库与模型分布，以及 iOS 扩展的访问权限。
 
 ### Linux 打包与回归
 
@@ -169,7 +169,11 @@ LD_LIBRARY_PATH="$lib" "$DIANMO_CACHE/smoke" "$DIANMO_CACHE/model" \
 | Windows | x64 和 ARM64 均构建了主程序、独立听写进程及模型包。本轮未能连接 Surface，未验证 Windows 新版运行效果 |
 | 离线语音 | Linux x64 与 Android x86_64 成功转写模型自带的 cantonese.wav，部分词与参考文本不同。静音测试无结果。未验证实际麦克风到上屏的完整流程、低内存设备的峰值或中文识别准确率 |
 
-iOS 开发包由 Darwin SDK 交叉链接，链接器对 iOS 支持给出警告。模拟器测试使用 Mac 上 Xcode 重新编译的基础版。未签名 IPA 未在真机安装，语音版也未在 iOS 运行。Android 与 Windows 的其他架构通过构建不代表相应硬件通过实测。此处未发布应用商店或替换用户的日用输入法。
+iOS 开发包由 Darwin SDK 交叉链接，链接器对 iOS 支持给出警告。模拟器测试使用 Mac 上 Xcode 重新编译的基础版。两种签名状态的 IPA 均未在真机安装，语音版也未在 iOS 运行。Android 与 Windows 的其他架构通过构建不代表相应硬件通过实测。此处未发布应用商店或替换用户的日用输入法。
+
+### iOS 分发签名验收
+
+基础版与语音版均为 0.3.0（构建号 1），是同一应用的两个变体。签名包文件名以 `-AppStore.ipa` 结尾。主应用 `io.yzfly.dianmo` 和键盘扩展 `io.yzfly.dianmo.keyboard` 分别嵌入对应的 App Store 描述文件，使用 Apple Distribution 证书签名。重新解包后已核对代码签名、权限、证书及描述文件，词库和语音模型与未签名包一致。此次仅在 GitHub 发布，未提交 App Store Connect 或 TestFlight。
 
 ### 重跑 iPad 横屏测试
 
