@@ -2,6 +2,8 @@
 
 ## 试用范围
 
+[到 GitHub Releases 下载跨平台开发版](https://github.com/yzfly/dianmo/releases/tag/v0.2.15-linux.2)。标签沿用最先发布的 Linux 版本。Linux 的文件使用 `SHA256SUMS.txt` 校验，Android、iOS 和 Windows 开发包使用 `SHA256SUMS-Android-iOS-Windows.txt` 校验。
+
 | 设备 | 安装与切换 | 触屏与键盘 |
 |---|---|---|
 | Linux AMD64、ARM64 | 选对应架构的 DEB、RPM 或 AppImage，打开「点墨」。[使用步骤](../README.md#linux-开发版) | 独立触屏键盘，可直接输入或暂存复制。实体键盘沿用系统行为，也可在点墨写字板里打拼音 |
@@ -151,7 +153,7 @@ LD_LIBRARY_PATH="$lib" "$DIANMO_CACHE/smoke" "$DIANMO_CACHE/model" \
 
 ## 验收记录
 
-2026-12-17 开发版。移动端测试运行在模拟环境。Windows 便携包使用当前分支编译的主程序，另从同架构 v0.2.15 官方安装包提取 Rime 和预编译数据，原安装包 SHA-256 已与 GitHub 发行资产核对。
+2026-12-17 开发版。移动端交互测试运行在模拟环境。发布前重新编译了 Android 四种 ABI 和 iOS 键盘扩展的共享组字模块，复用原开发包中未改动的主程序和语音组件。重新检查了签名、权限、包结构与模型文件，未在真机重新测试。Windows 便携包使用当前分支编译的主程序，另从同架构 v0.2.15 官方安装包提取 Rime 和预编译数据，原安装包 SHA-256 已与 GitHub 发行资产核对。
 
 | 环境 | 已验证 |
 |---|---|
